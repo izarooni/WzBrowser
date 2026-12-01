@@ -688,11 +688,12 @@ export function createApi(base: string) {
             });
         },
         /** Server XML (.img.xml) into a node: .imgs into the file or a folder, properties into an .img or property. */
-        importXml: (id: string, path: string, files: File[], replace: boolean) => {
+        /** Without `onClash`, names already taken import nothing and come back in `conflicts`. */
+        importXml: (id: string, path: string, files: File[], onClash?: "Replace" | "KeepBoth") => {
             requireImportSize(files.reduce((total, file) => total + file.size, 0));
             const form = new FormData();
             for (const file of files) form.append("files", file, file.name);
-            return request<XmlImportResult>(`/api/files/${id}/import-xml?path=${q(path)}&replace=${replace}`, { method: "POST", body: form });
+            return request<XmlImportResult>(`/api/files/${id}/import-xml?path=${q(path)}${onClash ? `&onClash=${onClash}` : ""}`, { method: "POST", body: form });
         },
         setPng: (id: string, path: string, image: Blob, quality?: string) =>
             request<NodeEditResult>(`/api/files/${id}/png?path=${q(path)}${quality ? `&quality=${q(quality)}` : ""}`, {

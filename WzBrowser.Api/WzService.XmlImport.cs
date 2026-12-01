@@ -4,9 +4,20 @@ using MapleLib.WzLib.Serializer;
 namespace WzBrowser.Api;
 
 /// <param name="Imported">The nodes put in; 0 when the import stopped at <paramref name="Conflicts"/>.</param>
-/// <param name="Conflicts">Names the target already holds. When the request didn't ask to replace them, nothing was
+/// <param name="Conflicts">Names the target already holds. When the request said <see cref="NameClash.Ask"/>, nothing was
 /// imported or changed.</param>
 public record XmlImportResult(string Path, OpenedFileDto File, int Imported, List<string> Conflicts);
+
+/// <summary>What to do with an imported node whose name the target already holds.</summary>
+public enum NameClash
+{
+    /// <summary>Import nothing and report the names, so the user can choose.</summary>
+    Ask,
+    /// <summary>Remove the node already there.</summary>
+    Replace,
+    /// <summary>Keep the node already there and give the imported one a free "_copy" name.</summary>
+    KeepBoth,
+}
 
 public sealed partial class WzService
 {
@@ -14,10 +25,9 @@ public sealed partial class WzService
     /// Puts server XML (.img.xml, the classic layout <see cref="ExportImageXml"/> writes, or an xmldump) into a node.
     /// Into the file or a folder, each XML becomes an .img (an xmldump's folders become folders); into an .img or a
     /// property, each XML's top-level properties are added to it. Every file is read before anything changes, so a bad
-    /// one, or names already taken when <paramref name="replace"/> is false, leave the file as it was.
+    /// one, or names already taken when <paramref name="clash"/> is <see cref="NameClash.Ask"/>, leave the file as it was.
     /// </summary>
-    /// <param name="replace">Replace the nodes already there with the same names; otherwise stop if there are any.</param>
-    public XmlImportResult ImportXml(string id, string? path, IReadOnlyList<(string Name, Stream Xml)> files, bool replace)
+    public XmlImportResult ImportXml(string id, string? path, IReadOnlyList<(string Name, Stream Xml)> files, NameClash clash)
     {
         if (files.Count == 0) throw new ArgumentException("No XML files were uploaded.");
         var entry = Get(id);
@@ -41,16 +51,12 @@ public sealed partial class WzService
             if (twice != null) throw new InvalidDataException($"“{twice.Key}” is in more than one of the imported files.");
 
             var conflicts = nodes.Select(n => n.Name).Where(n => existing(n) != null).ToList();
-            if (conflicts.Count > 0 && !replace) return new XmlImportResult(path, Describe(id, entry), 0, conflicts);
+            if (conflicts.Count > 0 && clash == NameClash.Ask) return new XmlImportResult(path, Describe(id, entry), 0, conflicts);
 
             using var edit = new EditScope(entry).Watch(container);
             foreach (var node in nodes)
             {
-                if (existing(node.Name) is { } taken)
-                {
-                    MarkChanged(taken);
-                    taken.Remove();
-                }
+                node.Name = PlaceName(node.Name, node, clash == NameClash.Replace, existing);
                 AddImported(container, node);
             }
             Touch(entry);

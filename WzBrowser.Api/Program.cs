@@ -354,9 +354,9 @@ api.MapPost("/files/{id}/import", async (string id, string? path, string? qualit
     return wz.ImportZip(id, path, temp, quality);
 });
 // Server XML (.img.xml files, as uploaded form files) put into a node: into the file or a folder as .imgs, into an .img
-// or property as its properties. Without `replace`, names already taken stop it before anything changes and come back
-// in `conflicts`; with it, those nodes are replaced.
-api.MapPost("/files/{id}/import-xml", async (string id, string? path, bool? replace, HttpContext ctx, WzService wz) =>
+// or property as its properties. Without `onClash`, names already taken stop it before anything changes and come back
+// in `conflicts`; with Replace, those nodes are replaced; with KeepBoth, renamed copies are imported beside them.
+api.MapPost("/files/{id}/import-xml", async (string id, string? path, NameClash? onClash, HttpContext ctx, WzService wz) =>
 {
     AllowLargeUpload(ctx);
     var form = await ctx.Request.ReadFormAsync(new Microsoft.AspNetCore.Http.Features.FormOptions { MultipartBodyLengthLimit = MaxUpload });
@@ -364,7 +364,7 @@ api.MapPost("/files/{id}/import-xml", async (string id, string? path, bool? repl
     try
     {
         foreach (var file in form.Files) files.Add((file.FileName, file.OpenReadStream()));
-        return wz.ImportXml(id, path, files, replace == true);
+        return wz.ImportXml(id, path, files, onClash ?? NameClash.Ask);
     }
     finally
     {

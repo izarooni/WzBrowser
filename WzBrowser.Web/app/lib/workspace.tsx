@@ -99,7 +99,17 @@ export const dnd: { current: ClipItem[] | null } = { current: null };
 interface Toast { id: number; kind: "info" | "success" | "error"; text: string }
 const DELETE_BODY = "It is removed from the open file in memory only. Nothing on disk changes until you save, and you can discard all edits with Revert.";
 
-interface ConfirmOptions { title: string; body: string; confirmLabel: string; danger?: boolean }
+interface ConfirmOptions {
+    title: string;
+    body: string;
+    confirmLabel: string;
+    danger?: boolean;
+    /** A third button between Cancel and the confirm button. */
+    alternativeLabel?: string;
+}
+type ConfirmAnswer = "cancel" | "alternative" | "confirm";
+/** What to do with added nodes whose names are already taken. */
+type ClashChoice = "cancel" | "keepBoth" | "replace";
 
 /** Window geometry. Changes on every pointer move while dragging, so it lives in its own context. */
 interface LayoutState { wins: Win[]; pan: { x: number; y: number } }
@@ -138,7 +148,7 @@ interface Actions {
     setCanvasImage: (fileId: string, path: string, image: Blob, quality?: string) => Promise<boolean>;
     /** Imports a zip of folders and PNGs into a node, then reports what changed and what was skipped. */
     importZip: (fileId: string, path: string, zip: File) => Promise<void>;
-    /** Imports server XML files, asking first to replace nodes of the same names; declining imports nothing. */
+    /** Imports server XML files, asking first whether to replace nodes of the same names, keep both, or cancel. */
     importXml: (fileId: string, path: string, files: File[]) => Promise<void>;
     save: (fileId: string) => Promise<void>;
     revert: (fileId: string) => Promise<void>;
@@ -182,7 +192,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const [clipboard, setClipboard] = useState<ClipItem | null>(null);
     const [toasts, setToasts] = useState<Toast[]>([]);
     const [pickerOpen, setPickerOpen] = useState(false);
-    const [confirmState, setConfirmState] = useState<{ opts: ConfirmOptions; resolve: (v: boolean) => void } | null>(null);
+    const [confirmState, setConfirmState] = useState<{ opts: ConfirmOptions; resolve: (v: ConfirmAnswer) => void } | null>(null);
 
     const layouts = useRef<Record<string, Layout>>({});
     const listeners = useRef(new Map<string, Set<(e: TreeEvent) => void>>());
@@ -374,8 +384,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         for (const file of changed) emit(file.id, { reloadUnder: "" });
     }, [upsert, emit]);
 
-    const confirm = useCallback((opts: ConfirmOptions) => new Promise<boolean>((resolve) => setConfirmState({ opts, resolve })), []);
-    const answer = (v: boolean) => { confirmState?.resolve(v); setConfirmState(null); };
+    const ask = useCallback((opts: ConfirmOptions) => new Promise<ConfirmAnswer>((resolve) => setConfirmState({ opts, resolve })), []);
+    const confirm = useCallback(async (opts: ConfirmOptions) => (await ask(opts)) === "confirm", [ask]);
+    const answer = (v: ConfirmAnswer) => { confirmState?.resolve(v); setConfirmState(null); };
+
+    /** Asks what to do about added nodes whose names are already taken here. */
+    const askAboutClashes = useCallback(async (clashes: string[]): Promise<ClashChoice> => {
+        const names = clashes.map((c) => `“${c}”`).join(", ");
+        let title = `Replace ${clashes.length} nodes?`;
+        let body = `${names} already exist here.`;
+        if (clashes.length === 1) {
+            title = `Replace ${names}?`;
+            body = `${names} already exists here.`;
+        }
+        const choice = await ask({
+            title,
+            body: `${body} Replace, or keep both and add renamed copies.`,
+            confirmLabel: "Replace",
+            alternativeLabel: "Keep both",
+            danger: true,
+        });
+        if (choice === "confirm") return "replace";
+        if (choice === "alternative") return "keepBoth";
+        return "cancel";
+    }, [ask]);
 
     const closeWindow = useCallback(async (id: string) => {
         const f = filesRef.current[id];
@@ -394,37 +426,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         await api.close(id).catch(() => {});
     }, [api, confirm]);
 
-    /** When pasted nodes share names with what's already in the target, asks whether to replace those (or keep both, renamed). */
-    const askToReplace = useCallback(async (targetFileId: string, targetPath: string, list: ClipItem[]) => {
+    /** When pasted nodes share names with what's already in the target, asks whether to replace those, keep both, or cancel. */
+    const askToReplace = useCallback(async (targetFileId: string, targetPath: string, list: ClipItem[]): Promise<ClashChoice> => {
         let existing: WzNode[];
         try {
             existing = await api.children(targetFileId, targetPath);
         } catch {
-            return false;
+            return "keepBoth";
         }
         const taken = new Set(existing.map((n) => n.name));
         // A node pasted into its own folder only clashes with itself, so it's renamed (copied) or stays put (moved).
         const isItself = (item: ClipItem) => item.fileId === targetFileId && parentPath(item.path) === targetPath;
         const clashes = list.filter((item) => taken.has(item.name) && !isItself(item));
-        if (clashes.length === 0) return false;
-        const names = clashes.map((c) => `“${c.name}”`).join(", ");
-        let title = `Replace ${clashes.length} nodes?`;
-        let body = `${names} already exist here.`;
-        if (clashes.length === 1) {
-            title = `Replace ${names}?`;
-            body = `${names} already exists here.`;
-        }
-        return confirm({
-            title,
-            body: `${body} Replace, or cancel to keep both and paste renamed copies.`,
-            confirmLabel: "Replace",
-            danger: true,
-        });
-    }, [api, confirm]);
+        if (clashes.length === 0) return "keepBoth";
+        return askAboutClashes(clashes.map((c) => c.name));
+    }, [api, askAboutClashes]);
 
     const paste = useCallback<Actions["paste"]>(async (targetFileId, targetPath, src, move) => {
         const list = Array.isArray(src) ? src : [src];
-        const replace = await askToReplace(targetFileId, targetPath, list);
+        const choice = await askToReplace(targetFileId, targetPath, list);
+        if (choice === "cancel") return;
+        const replace = choice === "replace";
         let done = 0, targetName = "", lastPath: string | undefined;
         // One at a time: each paste changes the files the next one reads.
         for (const item of list) {
@@ -552,18 +574,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         let what = `${files.length} XML files`;
         if (files.length === 1) what = `“${files[0].name}”`;
         try {
-            let r = await api.importXml(fileId, path, files, false);
+            let r = await api.importXml(fileId, path, files);
             if (r.conflicts.length > 0) {
-                const names = r.conflicts.map((c) => `“${c}”`).join(", ");
-                let title = `Replace ${r.conflicts.length} nodes?`;
-                let body = `${names} already exist here.`;
-                if (r.conflicts.length === 1) {
-                    title = `Replace ${names}?`;
-                    body = `${names} already exists here.`;
-                }
-                const ok = await confirm({ title, body: `${body} Replace, or cancel to import nothing.`, confirmLabel: "Replace", danger: true });
-                if (!ok) return;
-                r = await api.importXml(fileId, path, files, true);
+                const choice = await askAboutClashes(r.conflicts);
+                if (choice === "cancel") return;
+                let onClash: "Replace" | "KeepBoth" = "KeepBoth";
+                if (choice === "replace") onClash = "Replace";
+                r = await api.importXml(fileId, path, files, onClash);
             }
             upsert(r.file);
             emit(fileId, { reloadUnder: path });
@@ -571,7 +588,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } catch (e) {
             toast("error", `Couldn't import ${what}: ${errorMessage(e)}`);
         }
-    }, [api, confirm, upsert, emit, toast]);
+    }, [api, askAboutClashes, upsert, emit, toast]);
 
     const save = useCallback(async (fileId: string) => {
         try {
@@ -640,7 +657,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 ))}
             </div>
 
-            <Dialog open={confirmState !== null} onClose={() => answer(false)} className="relative z-[80]">
+            <Dialog open={confirmState !== null} onClose={() => answer("cancel")} className="relative z-[80]">
                 <DialogBackdrop transition className="fixed inset-0 bg-zinc-950/40 backdrop-blur-sm transition duration-150 data-[closed]:opacity-0" />
                 <div className="fixed inset-0 flex items-center justify-center p-6">
                     <DialogPanel
@@ -652,12 +669,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                             <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">{confirmState?.opts.body}</p>
                         </div>
                         <div className="flex justify-end gap-3">
-                            <button type="button" className="btn-secondary" onClick={() => answer(false)}>Cancel</button>
+                            <button type="button" className="btn-secondary" onClick={() => answer("cancel")}>Cancel</button>
+                            {confirmState?.opts.alternativeLabel && (
+                                <button type="button" className="btn-secondary" onClick={() => answer("alternative")}>
+                                    {confirmState.opts.alternativeLabel}
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 autoFocus
                                 className={confirmState?.opts.danger ? `btn-primary bg-rose-600 hover:bg-rose-700 focus-visible:outline-rose-600` : "btn-primary"}
-                                onClick={() => answer(true)}
+                                onClick={() => answer("confirm")}
                             >
                                 {confirmState?.opts.confirmLabel}
                             </button>

@@ -105,7 +105,7 @@ Drag a node from one window onto a folder or image in another to copy it (hold *
 
 Right-click a node and choose **Export all images** to save every canvas under it as PNGs in one go, in a zip laid out like the tree. Each folder also gets a small `.props` file with everything else in it (delay, origin, the pixel format, other values, real names), so the zip can go back in: right-click a node and choose **Import zip…**. Folders become .imgs and sub-properties of the same name, created if missing; PNGs become canvases. A zip you make by hand works too: without a `.props`, folders become sub-properties and new pictures are stored lossless.
 
-Server XML goes back in the same way: right-click a folder and choose **Import XML…** (or, for the file itself, use the import button above the tree) to add one or more `.img.xml` files as .imgs, or an .img or property to add an XML's values to it. If any of those names are already there, it asks to replace them; saying no imports nothing.
+Server XML goes back in the same way: right-click a folder and choose **Import XML…** (or, for the file itself, use the import button above the tree) to add one or more `.img.xml` files as .imgs, or an .img or property to add an XML's values to it. If any of those names are already there, it asks whether to replace them, keep both (the new ones get a `_copy` name), or cancel and import nothing. Pasting asks the same.
 
 Right-click an .img and choose **Export to XML** to save it as server XML (`0100100.img.xml`), the same as **Convert to XML…** writes it: canvases keep their size and children but not their pixels, and unsaved edits are included.
 
