@@ -300,10 +300,22 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         centerRef.current = selected;
     };
 
-    const onRowClick = (path: string, node: WzNode) => {
-        setSelected(path);
+    const toggleOpen = (path: string, node: WzNode) => {
         if (!node.hasChildren) return;
-        if (expanded.has(path)) collapse(path); else expand(path);
+        if (expanded.has(path)) collapse(path);
+        else expand(path);
+    };
+
+    /** The arrow opens or closes its node without the row's click or double-click also running. */
+    const onArrowClick = (e: MouseEvent, path: string, node: WzNode) => {
+        e.stopPropagation();
+        toggleOpen(path, node);
+    };
+
+    /** A plain double-click opens or closes the node; Ctrl/Shift double-clicks are only picking. */
+    const onRowDoubleClick = (e: MouseEvent, path: string, node: WzNode) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        toggleOpen(path, node);
     };
 
     /** Every chosen node: the multi-selection, or just the selected node. */
@@ -316,7 +328,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
     /** Ctrl+click adds or removes a node; Shift+click chooses the visible rows from the anchor to it (Ctrl+Shift adds them). */
     const onRowPick = (e: MouseEvent, path: string, node: WzNode) => {
         const toggle = e.ctrlKey || e.metaKey;
-        if (!toggle && !e.shiftKey) return onRowClick(path, node);
+        if (!toggle && !e.shiftKey) return setSelected(path);
         if (e.shiftKey) {
             const from = nodeRows.findIndex((r) => r.path === (anchorRef.current ?? selected ?? path));
             const to = nodeRows.findIndex((r) => r.path === path);
@@ -473,7 +485,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                 break;
             case "Enter":
             case " ":
-                if (cur) { e.preventDefault(); onRowClick(cur.path, cur.node); }
+                if (cur) { e.preventDefault(); toggleOpen(cur.path, cur.node); }
                 break;
         }
     };
@@ -629,6 +641,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                                 draggable
                                 tabIndex={isFocus || (selected == null && path === nodeRows[0]?.path) ? 0 : -1}
                                 onClick={(e) => onRowPick(e, path, node)}
+                                onDoubleClick={(e) => onRowDoubleClick(e, path, node)}
                                 // Keep Shift+click from also selecting the rows' text.
                                 onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
                                 onContextMenu={(e) => openMenu(e, path)}
@@ -645,7 +658,13 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                                             : "hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
                                 } ${isCut ? "opacity-45" : ""}`}
                             >
-                                <ChevronRight className={`size-4 shrink-0 text-zinc-400 transition-transform ${node.hasChildren ? "" : "invisible"} ${isOpen ? "rotate-90" : ""}`} />
+                                <span
+                                    onClick={(e) => onArrowClick(e, path, node)}
+                                    onDoubleClick={(e) => e.stopPropagation()}
+                                    className={`-m-1 grid shrink-0 place-items-center rounded p-1 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/60 ${node.hasChildren ? "" : "invisible"}`}
+                                >
+                                    <ChevronRight className={`size-4 text-zinc-400 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                                </span>
                                 <TypeIcon type={node.type} />
                                 <span className="min-w-0 truncate font-medium">{node.name}</span>
                                 {node.value != null && (
