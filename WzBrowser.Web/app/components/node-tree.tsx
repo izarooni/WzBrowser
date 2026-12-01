@@ -72,7 +72,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
     const [dropPath, setDropPath] = useState<string | null>(null);
     const [revealTick, setRevealTick] = useState(0);
     /** The right-click menu: where it opened and on which node ("" for the empty space, i.e. the file itself). */
-    const [menu, setMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+    const [menu, setMenu] = useState<{ x: number; y: number; path: string; items?: MenuItem[] } | null>(null);
     const closeMenu = useCallback(() => setMenu(null), []);
     /** The image or property the "New property" dialog adds to, while it's open. */
     const [creating, setCreating] = useState<string | null>(null);
@@ -452,6 +452,17 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         return null;
     };
 
+    const importItems = (path: string): MenuItem[] => [
+        { label: "Import zip…", icon: <Upload className="size-4" />, onSelect: () => importZip(path) },
+        { label: "Import XML…", icon: <Upload className="size-4" />, onSelect: () => importXml(path) },
+    ];
+
+    /** The file root's import menu, under the toolbar button: the root has no row to right-click once the tree is full. */
+    const openRootImportMenu = (e: MouseEvent<HTMLElement>) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setMenu({ x: r.left, y: r.bottom + 4, path: "", items: importItems("") });
+    };
+
     const menuItems = (path: string): MenuItem[] => {
         const node = typeAt(path);
         const items: MenuItem[] = [];
@@ -471,11 +482,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         if (node.type === "canvas") saves.push({ label: "Save PNG", icon: <Download className="size-4" />, onSelect: () => void saveCanvas(path) });
         if (node.hasChildren && node.type !== "canvas") saves.push({ label: "Export all images", icon: <Photo className="size-4" />, onSelect: () => void exportImages(path) });
         if (node.type === "image") saves.push({ label: "Export to XML", icon: <Document className="size-4" />, onSelect: () => void exportXml(path) });
-        if (!readOnly && IMPORT_TARGETS.has(node.type))
-            saves.push(
-                { label: "Import zip…", icon: <Upload className="size-4" />, onSelect: () => importZip(path) },
-                { label: "Import XML…", icon: <Upload className="size-4" />, onSelect: () => importXml(path) },
-            );
+        if (!readOnly && IMPORT_TARGETS.has(node.type)) saves.push(...importItems(path));
         if (saves.length) items.push(...(items.length ? [{ kind: "separator" } as const] : []), ...saves);
 
         if (path && !readOnly) {
@@ -629,6 +636,17 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                             </button>
                         )}
                     </label>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            onClick={openRootImportMenu}
+                            aria-label="Import into the file"
+                            title="Import .imgs into the file (zip or XML)"
+                            className="grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                        >
+                            <Upload className="size-5" />
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={collapseAll}
@@ -731,7 +749,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                 onDelete={() => selected != null && void deleteChosen(selected)}
             />
         </div>
-        {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.path)} onClose={closeMenu} />}
+        {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items ?? menuItems(menu.path)} onClose={closeMenu} />}
         <input ref={importInput} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden
             onChange={(e) => {
                 const zip = e.target.files?.[0];
