@@ -138,7 +138,9 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         e.reload?.forEach((p) => { if (levelsRef.current[p]) loadLevel(p, true); });
         if (e.reloadUnder != null) {
             const under = e.reloadUnder;
-            Object.keys(levelsRef.current).forEach((p) => { if (!under || p === under || p.startsWith(under + "/")) loadLevel(p, true); });
+            // The parent's level too: it holds the target's row, which may have just gained its first children.
+            const isAffected = (p: string) => !under || p === under || p === parentPath(under) || p.startsWith(under + "/");
+            Object.keys(levelsRef.current).forEach((p) => { if (isAffected(p)) loadLevel(p, true); });
         }
         if (e.reveal) {
             const target = e.reveal;
