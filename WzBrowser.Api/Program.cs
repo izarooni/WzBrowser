@@ -353,6 +353,23 @@ api.MapPost("/files/{id}/import", async (string id, string? path, string? qualit
     temp.Position = 0;
     return wz.ImportZip(id, path, temp, quality);
 });
+// Server XML (.img.xml files, as uploaded form files) put into a node: into the file or a folder as .imgs, into an .img
+// or property as its properties. Without `replace`, names already taken stop it before anything changes and come back
+// in `conflicts`; with it, those nodes are replaced.
+api.MapPost("/files/{id}/import-xml", async (string id, string? path, bool? replace, HttpRequest req, WzService wz) =>
+{
+    var form = await req.ReadFormAsync();
+    var files = new List<(string Name, Stream Xml)>();
+    try
+    {
+        foreach (var file in form.Files) files.Add((file.FileName, file.OpenReadStream()));
+        return wz.ImportXml(id, path, files, replace == true);
+    }
+    finally
+    {
+        foreach (var (_, xml) in files) xml.Dispose();
+    }
+}).DisableAntiforgery();
 // Replaces a canvas' picture; the request body is the image file itself (PNG, JPEG, BMP or GIF).
 // `quality`: the pixel format to store: bgra8888 (lossless, the default), argb4444, argb1555, rgb565, dxt3, dxt5
 // (Big Bang+ clients only), or keep. What each loses is documented at the top of WzService.CanvasUpload.cs.

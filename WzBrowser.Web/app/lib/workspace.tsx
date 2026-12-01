@@ -138,6 +138,8 @@ interface Actions {
     setCanvasImage: (fileId: string, path: string, image: Blob, quality?: string) => Promise<boolean>;
     /** Imports a zip of folders and PNGs into a node, then reports what changed and what was skipped. */
     importZip: (fileId: string, path: string, zip: File) => Promise<void>;
+    /** Imports server XML files, asking first to replace nodes of the same names; declining imports nothing. */
+    importXml: (fileId: string, path: string, files: File[]) => Promise<void>;
     save: (fileId: string) => Promise<void>;
     revert: (fileId: string) => Promise<void>;
     subscribe: (fileId: string, cb: (e: TreeEvent) => void) => () => void;
@@ -393,7 +395,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }, [api, confirm]);
 
     /** When pasted nodes share names with what's already in the target, asks whether to replace those (or keep both, renamed). */
-    const askToReplace = useCallback(async (targetFileId: string, targetPath: string, list: ClipItem[], move: boolean) => {
+    const askToReplace = useCallback(async (targetFileId: string, targetPath: string, list: ClipItem[]) => {
         let existing: WzNode[];
         try {
             existing = await api.children(targetFileId, targetPath);
@@ -401,8 +403,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             return false;
         }
         const taken = new Set(existing.map((n) => n.name));
-        // A node moved within its own folder only clashes with itself.
-        const isItself = (item: ClipItem) => move && item.fileId === targetFileId && parentPath(item.path) === targetPath;
+        // A node pasted into its own folder only clashes with itself, so it's renamed (copied) or stays put (moved).
+        const isItself = (item: ClipItem) => item.fileId === targetFileId && parentPath(item.path) === targetPath;
         const clashes = list.filter((item) => taken.has(item.name) && !isItself(item));
         if (clashes.length === 0) return false;
         const names = clashes.map((c) => `“${c.name}”`).join(", ");
@@ -422,7 +424,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
     const paste = useCallback<Actions["paste"]>(async (targetFileId, targetPath, src, move) => {
         const list = Array.isArray(src) ? src : [src];
-        const replace = await askToReplace(targetFileId, targetPath, list, move);
+        const replace = await askToReplace(targetFileId, targetPath, list);
         let done = 0, targetName = "", lastPath: string | undefined;
         // One at a time: each paste changes the files the next one reads.
         for (const item of list) {
@@ -546,6 +548,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
     }, [api, upsert, emit, toast]);
 
+    const importXml = useCallback<Actions["importXml"]>(async (fileId, path, files) => {
+        let what = `${files.length} XML files`;
+        if (files.length === 1) what = `“${files[0].name}”`;
+        try {
+            let r = await api.importXml(fileId, path, files, false);
+            if (r.conflicts.length > 0) {
+                const names = r.conflicts.map((c) => `“${c}”`).join(", ");
+                let title = `Replace ${r.conflicts.length} nodes?`;
+                let body = `${names} already exist here.`;
+                if (r.conflicts.length === 1) {
+                    title = `Replace ${names}?`;
+                    body = `${names} already exists here.`;
+                }
+                const ok = await confirm({ title, body: `${body} Replace, or cancel to import nothing.`, confirmLabel: "Replace", danger: true });
+                if (!ok) return;
+                r = await api.importXml(fileId, path, files, true);
+            }
+            upsert(r.file);
+            emit(fileId, { reloadUnder: path });
+            toast("success", `Imported ${what}: ${r.imported} ${r.imported === 1 ? "node" : "nodes"}.`);
+        } catch (e) {
+            toast("error", `Couldn't import ${what}: ${errorMessage(e)}`);
+        }
+    }, [api, confirm, upsert, emit, toast]);
+
     const save = useCallback(async (fileId: string) => {
         try {
             const r = await api.save(fileId);
@@ -583,9 +610,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setPan: (x, y) => dispatch({ type: "pan", x, y }),
         tidy: () => dispatch({ type: "tidy" }),
         openPicker: () => setPickerOpen(true),
-        paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, save, revert, subscribe, toast,
+        paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, importXml, save, revert, subscribe, toast,
         reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm,
-    }), [openFile, closeWindow, paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, save, revert, subscribe, toast, reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm]);
+    }), [openFile, closeWindow, paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, importXml, save, revert, subscribe, toast, reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm]);
 
     return (
         <ActionsCtx.Provider value={actions}>

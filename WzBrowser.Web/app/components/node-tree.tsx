@@ -79,6 +79,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
     /** The zip picker, and the node the zip it picks goes into. */
     const importInput = useRef<HTMLInputElement>(null);
     const importTarget = useRef("");
+    const importXmlInput = useRef<HTMLInputElement>(null);
 
     const rowRefs = useRef(new Map<string, HTMLElement>());
     const treeRef = useRef<HTMLDivElement>(null);
@@ -435,6 +436,11 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         importInput.current?.click();
     };
 
+    const importXml = (path: string) => {
+        importTarget.current = path;
+        importXmlInput.current?.click();
+    };
+
     const saveCanvas = async (path: string) => {
         try { await download(api.pngUrl(fileId, path, file?.revision), imageFileName(path)); }
         catch (e) { ws.toast("error", errorMessage(e)); }
@@ -466,7 +472,10 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         if (node.hasChildren && node.type !== "canvas") saves.push({ label: "Export all images", icon: <Photo className="size-4" />, onSelect: () => void exportImages(path) });
         if (node.type === "image") saves.push({ label: "Export to XML", icon: <Document className="size-4" />, onSelect: () => void exportXml(path) });
         if (!readOnly && IMPORT_TARGETS.has(node.type))
-            saves.push({ label: "Import zip…", icon: <Upload className="size-4" />, onSelect: () => importZip(path) });
+            saves.push(
+                { label: "Import zip…", icon: <Upload className="size-4" />, onSelect: () => importZip(path) },
+                { label: "Import XML…", icon: <Upload className="size-4" />, onSelect: () => importXml(path) },
+            );
         if (saves.length) items.push(...(items.length ? [{ kind: "separator" } as const] : []), ...saves);
 
         if (path && !readOnly) {
@@ -728,6 +737,12 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                 const zip = e.target.files?.[0];
                 e.target.value = "";
                 if (zip) void ws.importZip(fileId, importTarget.current, zip);
+            }} />
+        <input ref={importXmlInput} type="file" accept=".xml,application/xml,text/xml" multiple hidden
+            onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = "";
+                if (files.length) void ws.importXml(fileId, importTarget.current, files);
             }} />
         <NewPropertyDialog
             open={creating != null}

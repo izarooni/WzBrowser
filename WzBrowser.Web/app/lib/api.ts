@@ -167,6 +167,8 @@ export interface NodeCreate { name: string; type: string; value?: string }
 /** `path` is where the property is now, which changes on a rename. */
 export interface NodeEditResult { path: string; node: WzNode; file: OpenedFile }
 /** What an import changed: canvases given a picture, values set, nodes created; `warnings` lists what was skipped (at most 50). */
+/** `conflicts`: names the target already held; when not asked to replace them, nothing was imported (`imported` is 0). */
+export interface XmlImportResult { path: string; file: OpenedFile; imported: number; conflicts: string[] }
 export interface ImportResult { path: string; file: OpenedFile; images: number; properties: number; created: number; warnings: string[] }
 
 export interface FsEntry { name: string; path: string; isDirectory: boolean; size: number | null }
@@ -683,6 +685,12 @@ export function createApi(base: string) {
                 headers: { "Content-Type": "application/zip" },
                 body: zip,
             }),
+        /** Server XML (.img.xml) into a node: .imgs into the file or a folder, properties into an .img or property. */
+        importXml: (id: string, path: string, files: File[], replace: boolean) => {
+            const form = new FormData();
+            for (const file of files) form.append("files", file, file.name);
+            return request<XmlImportResult>(`/api/files/${id}/import-xml?path=${q(path)}&replace=${replace}`, { method: "POST", body: form });
+        },
         setPng: (id: string, path: string, image: Blob, quality?: string) =>
             request<NodeEditResult>(`/api/files/${id}/png?path=${q(path)}${quality ? `&quality=${q(quality)}` : ""}`, {
                 method: "PUT",
