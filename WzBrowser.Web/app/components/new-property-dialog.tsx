@@ -12,6 +12,7 @@ const TYPES: { value: string; label: string; placeholder?: string }[] = [
     { value: "vector", label: "Vector", placeholder: "x, y" },
     { value: "uol", label: "Link (UOL)", placeholder: "../path/to/node" },
     { value: "sub", label: "Sub-property (folder)" },
+    { value: "canvas", label: "Canvas (1×1 picture to replace)" },
     { value: "null", label: "Null" },
 ];
 /** A convex only holds extended properties (MapleLib refuses the rest). */
@@ -24,7 +25,7 @@ const DIRECTORY_TYPES: typeof TYPES = [
 const DIRECTORY_HOLDERS = new Set(["file", "directory"]);
 
 /** Types that are just a name: no value to fill in. */
-const VALUELESS = new Set(["sub", "null", "directory", "image"]);
+const VALUELESS = new Set(["sub", "canvas", "null", "directory", "image"]);
 
 function typesFor(parentType: string) {
     if (DIRECTORY_HOLDERS.has(parentType)) return DIRECTORY_TYPES;

@@ -831,9 +831,10 @@ public sealed partial class WzService(string? root = null)
             "uol" => new WzUOLProperty(name, ""),
             "sub" => new WzSubProperty(name),
             "null" => new WzNullProperty(name),
+            "canvas" => NewPlaceholderCanvas(name),
             _ => NewValueProperty(name, type),
         };
-        if (type is not ("sub" or "null"))
+        if (type is not ("sub" or "null" or "canvas"))
         {
             if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException($"A {type} property needs a value.");
             SetValue(prop, value);
@@ -847,6 +848,14 @@ public sealed partial class WzService(string? root = null)
         Touch(entry);
         Record($"Add {prop.Name}", edit.Finish());
         return new NodeEditResult(Join(path, prop.Name), Describe(prop), Describe(id, entry));
+    }
+
+    /// <summary>A canvas holding one transparent pixel (lossless BGRA8888), there to have its picture replaced.</summary>
+    private static WzCanvasProperty NewPlaceholderCanvas(string name)
+    {
+        var canvas = new WzCanvasProperty(name);
+        ReplacePicture(canvas, new Pixels(1, 1, new byte[4]), WzPngFormat.Format2);
+        return canvas;
     }
 
     /// <summary>Writes the current state to a NEW file. The original is never overwritten.</summary>
