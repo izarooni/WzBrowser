@@ -149,7 +149,8 @@ interface Actions {
     /** Imports a zip of folders and PNGs into a node, then reports what changed and what was skipped. */
     importZip: (fileId: string, path: string, zip: File) => Promise<void>;
     /** Imports server XML files, asking first whether to replace nodes of the same names, keep both, or cancel. */
-    importXml: (fileId: string, path: string, files: File[]) => Promise<void>;
+    /** `select`: paths from `path` of the nodes to import; omitted imports everything. */
+    importXml: (fileId: string, path: string, files: File[], select?: string[]) => Promise<void>;
     save: (fileId: string) => Promise<void>;
     revert: (fileId: string) => Promise<void>;
     subscribe: (fileId: string, cb: (e: TreeEvent) => void) => () => void;
@@ -570,17 +571,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
     }, [api, upsert, emit, toast]);
 
-    const importXml = useCallback<Actions["importXml"]>(async (fileId, path, files) => {
+    const importXml = useCallback<Actions["importXml"]>(async (fileId, path, files, select) => {
         let what = `${files.length} XML files`;
         if (files.length === 1) what = `“${files[0].name}”`;
         try {
-            let r = await api.importXml(fileId, path, files);
+            let r = await api.importXml(fileId, path, files, undefined, select);
             if (r.conflicts.length > 0) {
                 const choice = await askAboutClashes(r.conflicts);
                 if (choice === "cancel") return;
                 let onClash: "Replace" | "KeepBoth" = "KeepBoth";
                 if (choice === "replace") onClash = "Replace";
-                r = await api.importXml(fileId, path, files, onClash);
+                r = await api.importXml(fileId, path, files, onClash, select);
             }
             upsert(r.file);
             emit(fileId, { reloadUnder: path });

@@ -356,6 +356,7 @@ api.MapPost("/files/{id}/import", async (string id, string? path, string? qualit
 // Server XML (.img.xml files, as uploaded form files) put into a node: into the file or a folder as .imgs, into an .img
 // or property as its properties. Without `onClash`, names already taken stop it before anything changes and come back
 // in `conflicts`; with Replace, those nodes are replaced; with KeepBoth, renamed copies are imported beside them.
+// Form fields `select` (repeated): paths from the target of the nodes to import ("SkillEx/main"); none imports everything.
 api.MapPost("/files/{id}/import-xml", async (string id, string? path, NameClash? onClash, HttpContext ctx, WzService wz) =>
 {
     AllowLargeUpload(ctx);
@@ -364,13 +365,24 @@ api.MapPost("/files/{id}/import-xml", async (string id, string? path, NameClash?
     try
     {
         foreach (var file in form.Files) files.Add((file.FileName, file.OpenReadStream()));
-        return wz.ImportXml(id, path, files, onClash ?? NameClash.Ask);
+        var select = form["select"].Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).ToList();
+        return wz.ImportXml(id, path, files, onClash ?? NameClash.Ask, select);
     }
     finally
     {
         foreach (var (_, xml) in files) xml.Dispose();
     }
 }).DisableAntiforgery();
+// Which of the nodes an XML import would bring (a JSON tree of names) the target doesn't hold yet, at any depth.
+// Read by hand so a large import's tree isn't held to the default body size.
+api.MapPost("/files/{id}/import-xml/new", async (string id, string? path, HttpContext ctx, WzService wz,
+    Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json) =>
+{
+    AllowLargeUpload(ctx);
+    var nodes = await System.Text.Json.JsonSerializer.DeserializeAsync<List<XmlNameTree>>(
+        ctx.Request.Body, json.Value.SerializerOptions, ctx.RequestAborted);
+    return wz.NewXmlPaths(id, path, nodes ?? []);
+});
 // Replaces a canvas' picture; the request body is the image file itself (PNG, JPEG, BMP or GIF).
 // `quality`: the pixel format to store: bgra8888 (lossless, the default), argb4444, argb1555, rgb565, dxt3, dxt5
 // (Big Bang+ clients only), or keep. What each loses is documented at the top of WzService.CanvasUpload.cs.

@@ -12,6 +12,7 @@ import { download } from "../lib/download";
 import { copyText } from "../lib/copy-text";
 import { ContextMenu, type MenuItem } from "./context-menu";
 import { NewPropertyDialog } from "./new-property-dialog";
+import { XmlImportDialog } from "./xml-import-dialog";
 import { PANE_MIDDLE, PaneResizer, paneVar, usePaneWidth, type PaneWidth } from "./pane-resizer";
 import { errorMessage } from "../lib/errors";
 
@@ -26,7 +27,7 @@ type Row =
 
 const ROOT: WzNode = { name: "", type: "file", hasChildren: true, value: null, width: null, height: null };
 
-function TypeIcon({ type }: { type: string }) {
+export function TypeIcon({ type }: { type: string }) {
     const cls = "size-5 shrink-0";
     switch (type) {
         case "directory": return <Folder className={`${cls} text-amber-500`} />;
@@ -80,6 +81,8 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
     const importInput = useRef<HTMLInputElement>(null);
     const importTarget = useRef("");
     const importXmlInput = useRef<HTMLInputElement>(null);
+    /** XML files picked for import, shown so their nodes can be chosen before anything changes. */
+    const [xmlImport, setXmlImport] = useState<{ path: string; type: string; files: File[] } | null>(null);
 
     const rowRefs = useRef(new Map<string, HTMLElement>());
     const treeRef = useRef<HTMLDivElement>(null);
@@ -778,8 +781,21 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
             onChange={(e) => {
                 const files = [...(e.target.files ?? [])];
                 e.target.value = "";
-                if (files.length) void ws.importXml(fileId, importTarget.current, files);
+                const path = importTarget.current;
+                if (files.length) setXmlImport({ path, type: typeAt(path).type, files });
             }} />
+        <XmlImportDialog
+            fileId={fileId}
+            targetPath={xmlImport?.path ?? ""}
+            targetType={xmlImport?.type ?? ""}
+            files={xmlImport?.files ?? null}
+            onClose={() => setXmlImport(null)}
+            onImport={(select) => {
+                if (!xmlImport) return;
+                setXmlImport(null);
+                void ws.importXml(fileId, xmlImport.path, xmlImport.files, select);
+            }}
+        />
         <NewPropertyDialog
             open={creating != null}
             parentName={creating ?? ""}

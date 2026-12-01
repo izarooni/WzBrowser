@@ -99,6 +99,9 @@ export interface CharacterStringOpenResult {
     added: boolean;
 }
 
+/** A node of XML about to be imported, by name only; leaves have no `children`. */
+export interface XmlNameTree { name: string; children?: XmlNameTree[] }
+
 /** A property and everything below it, in file order. */
 export interface PropTree { name: string; type: NodeType; value: string | null; children: PropTree[] | null }
 
@@ -688,13 +691,22 @@ export function createApi(base: string) {
             });
         },
         /** Server XML (.img.xml) into a node: .imgs into the file or a folder, properties into an .img or property. */
-        /** Without `onClash`, names already taken import nothing and come back in `conflicts`. */
-        importXml: (id: string, path: string, files: File[], onClash?: "Replace" | "KeepBoth") => {
+        /** Without `onClash`, names already taken import nothing and come back in `conflicts`. `select`: paths from the */
+        /** target of the nodes to import (each with everything under it); omitted imports everything. */
+        importXml: (id: string, path: string, files: File[], onClash?: "Replace" | "KeepBoth", select?: string[]) => {
             requireImportSize(files.reduce((total, file) => total + file.size, 0));
             const form = new FormData();
             for (const file of files) form.append("files", file, file.name);
+            for (const s of select ?? []) form.append("select", s);
             return request<XmlImportResult>(`/api/files/${id}/import-xml?path=${q(path)}${onClash ? `&onClash=${onClash}` : ""}`, { method: "POST", body: form });
         },
+        /** The topmost paths (from `path`) of the nodes in `nodes` the target doesn't hold yet, at any depth. */
+        newXmlPaths: (id: string, path: string, nodes: XmlNameTree[]) =>
+            request<string[]>(`/api/files/${id}/import-xml/new?path=${q(path)}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(nodes),
+            }),
         setPng: (id: string, path: string, image: Blob, quality?: string) =>
             request<NodeEditResult>(`/api/files/${id}/png?path=${q(path)}${quality ? `&quality=${q(quality)}` : ""}`, {
                 method: "PUT",

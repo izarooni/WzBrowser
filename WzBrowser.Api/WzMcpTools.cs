@@ -191,6 +191,44 @@ public sealed class WzMcpTools(WzService wz)
             return wz.XmlExportStatus(id);
         });
 
+    [McpServerTool(Name = "wz_import_xml")]
+    [Description(
+        "Imports server XML files (.img.xml or an xmldump) from disk into a node: into the file root or a directory each becomes an .img, " +
+        "into an .img or property its top-level properties are added. Canvas basedata is stored as lossless BGRA8888. " +
+        "`select` limits it to some nodes (paths from the target, e.g. \"SkillEx\" or \"SkillEx/main\"); a selected node brings everything under it, " +
+        "and its ancestors that already exist in the target are added to rather than replaced. Without `onClash`, taken names import nothing and come back in `conflicts`. " +
+        "In memory until wz_save. " + PathHelp)]
+    public XmlImportResult ImportXml(
+        [Description("File id.")] string file,
+        [Description("Full paths of the .xml files on disk.")] List<string> xml,
+        [Description("Node to import into; omit for the root.")] string? path = null,
+        [Description("Paths of the nodes to import; omit for everything.")] List<string>? select = null,
+        [Description("replace or keepBoth for names already taken; omit to report them and import nothing.")] string? onClash = null) =>
+        Write(() =>
+        {
+            var clash = onClash?.Trim().ToLowerInvariant() switch
+            {
+                null or "" or "ask" => NameClash.Ask,
+                "replace" => NameClash.Replace,
+                "keepboth" or "keep_both" => NameClash.KeepBoth,
+                _ => throw new ArgumentException($"Unknown onClash '{onClash}'; use replace or keepBoth."),
+            };
+            var streams = new List<(string Name, Stream Xml)>();
+            try
+            {
+                foreach (var p in xml)
+                {
+                    if (!p.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"'{p}' isn't an .xml file.");
+                    streams.Add((System.IO.Path.GetFileName(p), File.OpenRead(p)));
+                }
+                return wz.ImportXml(file, path, streams, clash, select);
+            }
+            finally
+            {
+                foreach (var (_, s) in streams) s.Dispose();
+            }
+        });
+
     /// <summary>Runs an editing tool, unless the server was started with --read-only.</summary>
     private T Write<T>(Func<T> action) =>
         wz.ReadOnly ? throw new McpException("This server is read only: files can be viewed but not changed.") : Run(action);
