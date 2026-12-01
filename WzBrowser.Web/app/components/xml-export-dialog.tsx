@@ -38,6 +38,7 @@ export function XmlExportDialog({ open, onClose }: { open: boolean; onClose: () 
     const { api, status, library } = useConnection();
     const [job, setJob] = useState<XmlExportJob | null>(null);
     const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [picked, setPicked] = useState(false);
     const [output, setOutput] = useState(() => read(LAST_OUTPUT_KEY));
     const [outputTouched, setOutputTouched] = useState(() => read(LAST_OUTPUT_KEY) !== "");
     const [encryption, setEncryption] = useState("Auto");
@@ -60,11 +61,19 @@ export function XmlExportDialog({ open, onClose }: { open: boolean; onClose: () 
         if (!outputTouched && dir) setOutput(join(dir, "xml"));
     }, [outputTouched]);
 
-    const toggle = (path: string, on?: boolean) => setSelected((prev) => {
-        const next = new Set(prev);
-        if (on ?? !next.has(path)) next.add(path); else next.delete(path);
-        return next;
-    });
+    /** Ticks every file a source lists until the user ticks or unticks one themselves. */
+    const selectByDefault = useCallback((paths: string[]) => {
+        if (!picked) setSelected(new Set(paths));
+    }, [picked]);
+
+    const toggle = (path: string, on?: boolean) => {
+        setPicked(true);
+        setSelected((prev) => {
+            const next = new Set(prev);
+            if (on ?? !next.has(path)) next.add(path); else next.delete(path);
+            return next;
+        });
+    };
 
     const start = async () => {
         setStarting(true);
@@ -118,8 +127,8 @@ export function XmlExportDialog({ open, onClose }: { open: boolean; onClose: () 
                         <>
                             <div className="min-h-0 flex-1 overflow-y-auto border-y border-zinc-100 dark:border-zinc-800">
                                 {library
-                                    ? <LibrarySource open={open} selected={selected} toggle={toggle} suggestOutput={suggestOutput} />
-                                    : <FolderSource open={open} selected={selected} toggle={toggle} suggestOutput={suggestOutput} />}
+                                    ? <LibrarySource open={open} selected={selected} toggle={toggle} selectByDefault={selectByDefault} suggestOutput={suggestOutput} />
+                                    : <FolderSource open={open} selected={selected} toggle={toggle} selectByDefault={selectByDefault} suggestOutput={suggestOutput} />}
                             </div>
 
                             <div className="space-y-5 p-8 pt-6">
@@ -166,6 +175,7 @@ interface SourceProps {
     open: boolean;
     selected: Set<string>;
     toggle: (path: string, on?: boolean) => void;
+    selectByDefault: (paths: string[]) => void;
     suggestOutput: (dir: string) => void;
 }
 
@@ -208,7 +218,7 @@ const formatSize = (bytes: number | null) => {
 };
 
 /** Browses the disk; folders open, .wz files and .ms packs tick. Ticked files stay ticked when moving to another folder. */
-function FolderSource({ open, selected, toggle, suggestOutput }: SourceProps) {
+function FolderSource({ open, selected, toggle, selectByDefault, suggestOutput }: SourceProps) {
     const { api } = useConnection();
     const [listing, setListing] = useState<FsListing | null>(null);
     const [pathInput, setPathInput] = useState("");
@@ -222,12 +232,14 @@ function FolderSource({ open, selected, toggle, suggestOutput }: SourceProps) {
             setPathInput(l.path);
             write(LAST_DIR_KEY, l.path);
             suggestOutput(l.path);
+            const listedFiles = withoutStubs(l.entries.filter((entry) => !entry.isDirectory));
+            selectByDefault(listedFiles.map((file) => file.path));
             return true;
         } catch (e) {
             setError(errorMessage(e));
             return false;
         }
-    }, [api, suggestOutput]);
+    }, [api, suggestOutput, selectByDefault]);
 
     useEffect(() => {
         if (!open) return;
@@ -288,7 +300,7 @@ function FolderSource({ open, selected, toggle, suggestOutput }: SourceProps) {
 }
 
 /** A pinned server's files, each with a tick box. */
-function LibrarySource({ open, selected, toggle, suggestOutput }: SourceProps) {
+function LibrarySource({ open, selected, toggle, selectByDefault, suggestOutput }: SourceProps) {
     const { api } = useConnection();
     const [files, setFiles] = useState<LibraryFile[] | null>(null);
     const [query, setQuery] = useState("");
@@ -301,6 +313,7 @@ function LibrarySource({ open, selected, toggle, suggestOutput }: SourceProps) {
             .then((list) => {
                 if (cancelled) return;
                 setFiles(list);
+                selectByDefault(list.map((file) => file.path));
                 // The library folder: a file's absolute path minus its relative name.
                 const f = list[0];
                 if (f) suggestOutput(f.path.slice(0, f.path.length - f.name.length).replace(/[\\/]+$/, ""));
