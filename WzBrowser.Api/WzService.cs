@@ -500,6 +500,7 @@ public sealed partial class WzService(string? root = null)
                         foreach (var c in target.WzProperties) result.Add(Describe(c));
                     break;
             }
+            SortByName(result);
             return result;
         }
     }
@@ -966,6 +967,19 @@ public sealed partial class WzService(string? root = null)
         }
         return current;
     }
+
+    /// <summary>Folders stay above images; within each, names go in natural order (see <see cref="NaturalComparer"/>).</summary>
+    private static void SortByName(List<NodeDto> nodes)
+    {
+        nodes.Sort((left, right) =>
+        {
+            var byFolder = IsFolder(right).CompareTo(IsFolder(left));
+            if (byFolder != 0) return byFolder;
+            return NaturalComparer.Instance.Compare(left.Name, right.Name);
+        });
+    }
+
+    private static bool IsFolder(NodeDto node) => node.Type == "directory";
 
     private static void AddDirectory(WzDirectory dir, List<NodeDto> into)
     {

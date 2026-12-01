@@ -354,6 +354,34 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         setPicked(next.size > 1 ? next : new Set());
     };
 
+    const inMultiSelection = (path: string) => picked.size > 1 && picked.has(path);
+
+    /** The multi-selection's rows in tree order, without nodes inside another chosen node. */
+    const topPickedRows = () => {
+        const rows = nodeRows.filter((r) => picked.has(r.path));
+        return rows.filter((r) => !rows.some((o) => r.path.startsWith(o.path + "/")));
+    };
+
+    /** What deleting `path` removes: the whole multi-selection if it's part of one. */
+    const deleteTargets = (path: string): string[] => {
+        if (!inMultiSelection(path)) return [path];
+        return topPickedRows().map((r) => r.path);
+    };
+
+    /** Deletes `path`, or the multi-selection it's part of, then selects the row after the deleted ones (or before them). */
+    const deleteChosen = async (path: string) => {
+        const targets = deleteTargets(path);
+        const deleted = await ws.deleteNodes(fileId, targets);
+        if (!deleted.length) return;
+        const isGone = (p: string) => deleted.some((d) => p === d || p.startsWith(d + "/"));
+        const indexes = deleted.map((d) => nodeRows.findIndex((r) => r.path === d)).filter((i) => i >= 0);
+        const after = nodeRows.slice(Math.max(...indexes, -1) + 1).find((r) => !isGone(r.path));
+        const before = nodeRows.slice(0, Math.max(Math.min(...indexes), 0)).reverse().find((r) => !isGone(r.path));
+        const next = after ?? before;
+        if (next) select(next.path, true);
+        else setSelected(null);
+    };
+
     // ------------------------------------------------------------ clipboard actions
 
     const selectedNode = selected != null ? typeAt(selected) : null;
@@ -441,7 +469,10 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
             saves.push({ label: "Import zip…", icon: <Upload className="size-4" />, onSelect: () => importZip(path) });
         if (saves.length) items.push(...(items.length ? [{ kind: "separator" } as const] : []), ...saves);
 
-        if (path && !readOnly) items.push({ kind: "separator" }, { label: "Delete", danger: true, shortcut: "Del", onSelect: () => void ws.deleteNode(fileId, path, baseName(path)) });
+        if (path && !readOnly) {
+            const count = deleteTargets(path).length;
+            items.push({ kind: "separator" }, { label: count > 1 ? `Delete ${count} nodes` : "Delete", danger: true, shortcut: "Del", onSelect: () => void deleteChosen(path) });
+        }
         return items;
     };
 
@@ -465,7 +496,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         if (mod && e.key.toLowerCase() === "c") { e.preventDefault(); copySelected(false); return; }
         if (mod && e.key.toLowerCase() === "x") { e.preventDefault(); copySelected(true); return; }
         if (mod && e.key.toLowerCase() === "v") { e.preventDefault(); pasteHere(); return; }
-        if (e.key === "Delete" && selected != null) { e.preventDefault(); void ws.deleteNode(fileId, selected, baseName(selected)); return; }
+        if (e.key === "Delete" && selected != null && !readOnly) { e.preventDefault(); void deleteChosen(selected); return; }
 
         const idx = nodeRows.findIndex((r) => r.path === selected);
         const cur = idx >= 0 ? nodeRows[idx] : undefined;
@@ -506,16 +537,13 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         return true;
     };
 
-    /** What dragging `path` carries: the whole multi-selection if it's part of one, in tree order, without nodes inside another chosen node. */
+    /** What dragging `path` carries: the whole multi-selection if it's part of one. */
     const dragItems = (path: string, node: WzNode): ClipItem[] => {
-        if (!(picked.size > 1 && picked.has(path))) {
+        if (!inMultiSelection(path)) {
             setSelected(path);
             return [{ fileId, path, name: node.name, type: node.type, cut: false }];
         }
-        const rows = nodeRows.filter((r) => picked.has(r.path));
-        return rows
-            .filter((r) => !rows.some((o) => r.path.startsWith(o.path + "/")))
-            .map((r) => ({ fileId, path: r.path, name: r.node.name, type: r.node.type, cut: false }));
+        return topPickedRows().map((r) => ({ fileId, path: r.path, name: r.node.name, type: r.node.type, cut: false }));
     };
 
     const onDragStart = (e: DragEvent, path: string, node: WzNode) => {
@@ -691,7 +719,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                 onCopy={() => copySelected(false)}
                 onCut={() => copySelected(true)}
                 onPaste={() => pasteHere()}
-                onDelete={() => selected != null && void ws.deleteNode(fileId, selected, baseName(selected))}
+                onDelete={() => selected != null && void deleteChosen(selected)}
             />
         </div>
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.path)} onClose={closeMenu} />}

@@ -5,7 +5,7 @@ import { FilePicker } from "../components/file-picker";
 import { onFilesRead, type LookupKind, type NodeCreate, type NodeEdit, type OpenedFile, type WzNode } from "./api";
 import { useConnection } from "./connection";
 import { tableTopOf } from "./library-api";
-import { parentPath } from "./paths";
+import { baseName, parentPath } from "./paths";
 import { errorMessage } from "./errors";
 
 // ------------------------------------------------------------------ windows
@@ -97,6 +97,8 @@ export interface TreeEvent {
 export const dnd: { current: ClipItem[] | null } = { current: null };
 
 interface Toast { id: number; kind: "info" | "success" | "error"; text: string }
+const DELETE_BODY = "It is removed from the open file in memory only. Nothing on disk changes until you save, and you can discard all edits with Revert.";
+
 interface ConfirmOptions { title: string; body: string; confirmLabel: string; danger?: boolean }
 
 /** Window geometry. Changes on every pointer move while dragging, so it lives in its own context. */
@@ -126,6 +128,8 @@ interface Actions {
         name: string,
         opts?: { strings?: boolean; body?: string; unasked?: boolean },
     ) => Promise<boolean>;
+    /** Asks once, then deletes each node in turn. Resolves the paths deleted. */
+    deleteNodes: (fileId: string, paths: string[]) => Promise<string[]>;
     /** Renames a property and/or sets its value, then selects it at its (possibly new) path. False if it failed. */
     editNode: (fileId: string, path: string, edit: NodeEdit) => Promise<boolean>;
     /** Adds a property under `parent` and reveals it. Resolves false when the server refused it. */
@@ -421,7 +425,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const deleteNode = useCallback<Actions["deleteNode"]>(async (fileId, path, name, opts) => {
         const ok = opts?.unasked || await confirm({
             title: `Delete “${name}”?`,
-            body: opts?.body ?? "It is removed from the open file in memory only. Nothing on disk changes until you save, and you can discard all edits with Revert.",
+            body: opts?.body ?? DELETE_BODY,
             confirmLabel: "Delete",
             danger: true,
         });
@@ -446,6 +450,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             return false;
         }
     }, [api, confirm, upsert, emit, openFile, toast]);
+
+    const deleteNodes = useCallback<Actions["deleteNodes"]>(async (fileId, paths) => {
+        if (paths.length === 1) {
+            const deleted = await deleteNode(fileId, paths[0], baseName(paths[0]));
+            return deleted ? paths : [];
+        }
+        const ok = await confirm({ title: `Delete ${paths.length} nodes?`, body: DELETE_BODY, confirmLabel: "Delete", danger: true });
+        if (!ok) return [];
+        const deleted: string[] = [];
+        for (const path of paths)
+            if (await deleteNode(fileId, path, baseName(path), { unasked: true })) deleted.push(path);
+        return deleted;
+    }, [confirm, deleteNode]);
 
     const editNode = useCallback<Actions["editNode"]>(async (fileId, path, edit) => {
         try {
@@ -537,9 +554,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setPan: (x, y) => dispatch({ type: "pan", x, y }),
         tidy: () => dispatch({ type: "tidy" }),
         openPicker: () => setPickerOpen(true),
-        paste, deleteNode, editNode, createNode, setCanvasImage, importZip, save, revert, subscribe, toast,
+        paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, save, revert, subscribe, toast,
         reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm,
-    }), [openFile, closeWindow, paste, deleteNode, editNode, createNode, setCanvasImage, importZip, save, revert, subscribe, toast, reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm]);
+    }), [openFile, closeWindow, paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, save, revert, subscribe, toast, reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm]);
 
     return (
         <ActionsCtx.Provider value={actions}>
