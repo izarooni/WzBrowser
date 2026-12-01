@@ -42,7 +42,8 @@ public record SoundData(byte[] Bytes, string ContentType);
 /// <param name="Link">Set when the sprite is a link (UOL, _inlink, _outlink): its value, shown instead of the image.</param>
 public record ObjRefResult(string Path, NodeDto Node, string? Link);
 
-public record PasteRequest(string SourceId, string SourcePath, string? TargetPath, bool Move);
+/// <param name="Replace">When the target already holds a node of the same name, replace it instead of pasting a renamed copy.</param>
+public record PasteRequest(string SourceId, string SourcePath, string? TargetPath, bool Move, bool Replace = false);
 public record PasteResult(string Path, NodeDto Node, OpenedFileDto File, OpenedFileDto? SourceFile);
 public record SaveResult(string Path, long Size, OpenedFileDto File);
 /// <param name="Name">New name, or null to keep it.</param>
@@ -688,7 +689,7 @@ public sealed partial class WzService(string? root = null)
             case WzDirectory d when container is WzDirectory td:
             {
                 var clone = d.DeepClone();
-                clone.Name = UniqueName(d.Name, n => td.GetDirectoryByName(n) != null || td.GetImageByName(n) != null);
+                clone.Name = PlaceName(d.Name, node, req.Replace, n => ChildOf(td, n));
                 td.AddDirectory(clone);
                 added = clone;
                 break;
@@ -696,7 +697,7 @@ public sealed partial class WzService(string? root = null)
             case WzImage i when container is WzDirectory td:
             {
                 var clone = i.DeepClone();
-                clone.Name = UniqueName(i.Name, n => td.GetDirectoryByName(n) != null || td.GetImageByName(n) != null);
+                clone.Name = PlaceName(i.Name, node, req.Replace, n => ChildOf(td, n));
                 td.AddImage(clone);
                 added = clone;
                 break;
@@ -704,7 +705,7 @@ public sealed partial class WzService(string? root = null)
             case WzImageProperty p when container is IPropertyContainer pc:
             {
                 var clone = p.DeepClone();
-                clone.Name = UniqueName(p.Name, n => pc[n] != null);
+                clone.Name = PlaceName(p.Name, node, req.Replace, n => pc[n]);
                 pc.AddProperty(clone);
                 MarkChanged(container);
                 added = clone;
@@ -935,6 +936,27 @@ public sealed partial class WzService(string? root = null)
             case WzImage i: i.Changed = true; break;
             case WzImageProperty p: if (p.ParentImage is { } img) img.Changed = true; break;
         }
+    }
+
+    private static WzObject? ChildOf(WzDirectory directory, string name)
+    {
+        WzObject? child = directory.GetDirectoryByName(name);
+        return child ?? directory.GetImageByName(name);
+    }
+
+    /// <summary>
+    /// The name a pasted node takes. With <paramref name="replace"/>, a different node already called that is removed
+    /// so the paste takes its place; otherwise the paste gets a free "_copy" name.
+    /// </summary>
+    private static string PlaceName(string name, object pasted, bool replace, Func<string, WzObject?> existing)
+    {
+        if (replace && existing(name) is { } taken && !ReferenceEquals(taken, pasted))
+        {
+            MarkChanged(taken);
+            taken.Remove();
+            return name;
+        }
+        return UniqueName(name, n => existing(n) != null);
     }
 
     private static string UniqueName(string name, Func<string, bool> exists)

@@ -631,7 +631,8 @@ export function createApi(base: string) {
             }),
         /** A small picture for the thing (icon, sprite, minimap). 404 when there isn't one. */
         previewUrl: (id: string, kind: LookupKind, refId: number) => `${base}/api/files/${id}/preview?kind=${kind}&refId=${refId}`,
-        paste: (targetId: string, body: { sourceId: string; sourcePath: string; targetPath: string; move: boolean }) =>
+        /** `replace`: a node already called the same in the target is replaced instead of the paste being renamed. */
+        paste: (targetId: string, body: { sourceId: string; sourcePath: string; targetPath: string; move: boolean; replace: boolean }) =>
             request<PasteResult>(`/api/files/${targetId}/paste`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

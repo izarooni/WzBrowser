@@ -392,13 +392,42 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         await api.close(id).catch(() => {});
     }, [api, confirm]);
 
+    /** When pasted nodes share names with what's already in the target, asks whether to replace those (or keep both, renamed). */
+    const askToReplace = useCallback(async (targetFileId: string, targetPath: string, list: ClipItem[], move: boolean) => {
+        let existing: WzNode[];
+        try {
+            existing = await api.children(targetFileId, targetPath);
+        } catch {
+            return false;
+        }
+        const taken = new Set(existing.map((n) => n.name));
+        // A node moved within its own folder only clashes with itself.
+        const isItself = (item: ClipItem) => move && item.fileId === targetFileId && parentPath(item.path) === targetPath;
+        const clashes = list.filter((item) => taken.has(item.name) && !isItself(item));
+        if (clashes.length === 0) return false;
+        const names = clashes.map((c) => `“${c.name}”`).join(", ");
+        let title = `Replace ${clashes.length} nodes?`;
+        let body = `${names} already exist here.`;
+        if (clashes.length === 1) {
+            title = `Replace ${names}?`;
+            body = `${names} already exists here.`;
+        }
+        return confirm({
+            title,
+            body: `${body} Replace, or cancel to keep both and paste renamed copies.`,
+            confirmLabel: "Replace",
+            danger: true,
+        });
+    }, [api, confirm]);
+
     const paste = useCallback<Actions["paste"]>(async (targetFileId, targetPath, src, move) => {
         const list = Array.isArray(src) ? src : [src];
+        const replace = await askToReplace(targetFileId, targetPath, list, move);
         let done = 0, targetName = "", lastPath: string | undefined;
         // One at a time: each paste changes the files the next one reads.
         for (const item of list) {
             try {
-                const r = await api.paste(targetFileId, { sourceId: item.fileId, sourcePath: item.path, targetPath, move });
+                const r = await api.paste(targetFileId, { sourceId: item.fileId, sourcePath: item.path, targetPath, move, replace });
                 upsert(r.file, r.sourceFile);
                 targetName = r.file.name;
                 lastPath = r.path;
@@ -420,7 +449,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         else if (done === list.length) what = `${done} nodes`;
         else what = `${done} of ${list.length} nodes`;
         toast("success", `${move ? "Moved" : "Copied"} ${what} into ${targetName}${targetPath ? "/" + targetPath : ""}`);
-    }, [api, upsert, emit, toast]);
+    }, [api, upsert, emit, toast, askToReplace]);
 
     const deleteNode = useCallback<Actions["deleteNode"]>(async (fileId, path, name, opts) => {
         const ok = opts?.unasked || await confirm({
