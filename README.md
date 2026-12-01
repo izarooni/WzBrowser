@@ -75,6 +75,8 @@ The web app connects to `http://127.0.0.1:5178` unless one of these changes it (
 
 Serve `index.html` and `sw.js` with `Cache-Control: no-cache` so updates reach users. The project path must not contain `#`.
 
+To host it under a path instead of at the root, for example `example.com/wz`, set `WZ_BASE` when building (`$env:WZ_BASE='/wz/'; npm run build` in PowerShell).
+
 ### Hosting the web app on a domain (`--allow-origin`)
 
 The web app runs in each user's browser and calls the API directly, so the API only answers pages it trusts. `localhost` and `127.0.0.1` are always trusted. If you host `dist\wwwroot` somewhere else, for example behind nginx at `http://wz.example.com`, the browser marks every API request as coming from that address and the API refuses it until you allow it:

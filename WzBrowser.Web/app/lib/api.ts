@@ -287,7 +287,7 @@ export async function loadDefaultApiBase(): Promise<string> {
     // The dev server has no config.json and would log a failed route match for it.
     if (import.meta.env.DEV) return DEFAULT_API_BASE;
     try {
-        const res = await fetch("/config.json", { cache: "no-store" });
+        const res = await fetch(`${import.meta.env.BASE_URL}config.json`, { cache: "no-store" });
         if (res.ok) {
             const config = await res.json();
             if (typeof config?.apiBase === "string" && config.apiBase.trim()) return normalizeBase(config.apiBase, DEFAULT_API_BASE);

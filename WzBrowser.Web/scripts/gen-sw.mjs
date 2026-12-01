@@ -27,9 +27,9 @@ const hash = createHash("sha1");
 for (const f of files) hash.update(f).update(readFileSync(join(out, f)));
 const version = hash.digest("hex").slice(0, 12);
 
-const precache = ["/", ...files.map((f) => "/" + f)].filter((u, i, a) => a.indexOf(u) === i);
-// "/" is answered by the cached index.html in the fetch handler, so don't fetch it separately.
-precache.splice(precache.indexOf("/"), 1);
+// Paths are relative to the service worker's scope, so the same list works at the root or under WZ_BASE.
+// The scope itself is answered by the cached index.html in the fetch handler, so it isn't listed.
+const precache = files;
 
 const template = readFileSync(join(root, "scripts", "sw.template.js"), "utf8");
 writeFileSync(

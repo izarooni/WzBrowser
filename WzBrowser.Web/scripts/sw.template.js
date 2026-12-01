@@ -7,7 +7,9 @@
  * config.json, which the host may edit at any time.
  */
 const CACHE = "wzbrowser-__VERSION__";
-const PRECACHE = __PRECACHE__;
+// The site may live under a sub-path (e.g. /wz/); every path below is relative to it.
+const BASE = new URL(self.registration.scope).pathname;
+const PRECACHE = __PRECACHE__.map((f) => BASE + f);
 
 self.addEventListener("install", (event) => {
     event.waitUntil(
@@ -29,15 +31,15 @@ self.addEventListener("fetch", (event) => {
 
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return; // API and everything else: hands off
-    if (url.pathname.startsWith("/api/") || url.pathname === "/config.json") return; // always live
+    if (url.pathname.startsWith(BASE + "api/") || url.pathname === BASE + "config.json") return; // always live
 
     // Page navigations (any client-side route): serve the cached shell, refresh it in the background.
     if (req.mode === "navigate") {
         event.respondWith(
             caches.open(CACHE).then(async (cache) => {
-                const cached = await cache.match("/index.html");
-                const refresh = fetch("/index.html", { cache: "no-cache" })
-                    .then((res) => { if (res.ok) cache.put("/index.html", res.clone()); return res; })
+                const cached = await cache.match(BASE + "index.html");
+                const refresh = fetch(BASE + "index.html", { cache: "no-cache" })
+                    .then((res) => { if (res.ok) cache.put(BASE + "index.html", res.clone()); return res; })
                     .catch(() => undefined);
                 if (cached) { event.waitUntil(refresh); return cached; }
                 return (await refresh) ?? Response.error();

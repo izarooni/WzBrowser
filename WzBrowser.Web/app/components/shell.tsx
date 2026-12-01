@@ -163,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="flex h-16 items-center justify-between gap-6 px-6">
                     <div className="flex items-center gap-4">
                         <Link to="/" className="flex items-center gap-3.5">
-                            <img src="/icon-48.png" alt="" width={36} height={36} className="size-9" />
+                            <img src={`${import.meta.env.BASE_URL}icon-48.png`} alt="" width={36} height={36} className="size-9" />
                             <span className="text-lg font-semibold tracking-tight">WzBrowser</span>
                         </Link>
                         <FileMenu />

@@ -6,11 +6,13 @@ import { ConnectionProvider } from "./lib/connection";
 import { WorkspaceProvider } from "./lib/workspace";
 import stylesheet from "./tailwind.css?url";
 
+const base = import.meta.env.BASE_URL;
+
 export const links: LinksFunction = () => [
         { rel: "stylesheet", href: stylesheet },
-        { rel: "icon", href: "/favicon.ico", sizes: "16x16 24x24 32x32 48x48" },
-        { rel: "apple-touch-icon", href: "/icon-192.png" },
-        { rel: "manifest", href: "/manifest.webmanifest" },
+        { rel: "icon", href: `${base}favicon.ico`, sizes: "16x16 24x24 32x32 48x48" },
+        { rel: "apple-touch-icon", href: `${base}icon-192.png` },
+        { rel: "manifest", href: `${base}manifest.webmanifest` },
 ];
 
 // Runs before first paint so the saved theme applies without a flash. Dark unless the toggle saved "light".
@@ -41,7 +43,7 @@ export default function App() {
         // Cache the app shell so it keeps loading when the host is unreachable. API calls are never intercepted.
         useEffect(() => {
                 if (import.meta.env.PROD && "serviceWorker" in navigator) {
-                        navigator.serviceWorker.register("/sw.js").catch(() => { /* e.g. insecure context; app still works online */ });
+                        navigator.serviceWorker.register(`${base}sw.js`).catch(() => { /* e.g. insecure context; app still works online */ });
                 }
         }, []);
 
@@ -76,7 +78,7 @@ export function ErrorBoundary() {
                                         <div className="mx-auto max-w-lg space-y-6 px-6 py-24 text-center">
                                                 <h1 className="text-2xl font-semibold">Something went wrong</h1>
                                                 <p className="font-mono text-sm text-zinc-500">{message}</p>
-                                                <a href="/" className="btn-primary">Back to start</a>
+                                                <a href={base} className="btn-primary">Back to start</a>
                                         </div>
                                 </AppShell>
                         </WorkspaceProvider>
