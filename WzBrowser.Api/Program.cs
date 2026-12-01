@@ -337,14 +337,14 @@ api.MapGet("/files/{id}/xml", (string id, string path, WzService wz) =>
     var (xml, name) = wz.ExportImageXml(id, path);
     return Results.File(xml, "application/xml", name);
 });
+// The most an import may upload (MAX_IMPORT_BYTES in the web app's api.ts).
+const long MaxUpload = 4L << 30;
 // The reverse: a zip of folders and PNGs (an export, or one made by hand) put into a node; the body is the zip itself.
 // Folders become directories, .imgs and sub-properties (created when missing), PNGs canvases, and each folder's .props
 // restores what the export recorded. `quality` as for PUT png below; by default each picture keeps its exported format.
 api.MapPost("/files/{id}/import", async (string id, string? path, string? quality, HttpContext ctx, WzService wz) =>
 {
-    // A whole file's export is far over the default 30 MB body limit.
-    if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-        limit.MaxRequestBodySize = 4L << 30;
+    AllowLargeUpload(ctx);
     // ZipArchive needs to seek, so the upload goes to a temp file first.
     await using var temp = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16,
         FileOptions.DeleteOnClose | FileOptions.Asynchronous);
@@ -356,9 +356,10 @@ api.MapPost("/files/{id}/import", async (string id, string? path, string? qualit
 // Server XML (.img.xml files, as uploaded form files) put into a node: into the file or a folder as .imgs, into an .img
 // or property as its properties. Without `replace`, names already taken stop it before anything changes and come back
 // in `conflicts`; with it, those nodes are replaced.
-api.MapPost("/files/{id}/import-xml", async (string id, string? path, bool? replace, HttpRequest req, WzService wz) =>
+api.MapPost("/files/{id}/import-xml", async (string id, string? path, bool? replace, HttpContext ctx, WzService wz) =>
 {
-    var form = await req.ReadFormAsync();
+    AllowLargeUpload(ctx);
+    var form = await ctx.Request.ReadFormAsync(new Microsoft.AspNetCore.Http.Features.FormOptions { MultipartBodyLengthLimit = MaxUpload });
     var files = new List<(string Name, Stream Xml)>();
     try
     {
@@ -407,6 +408,12 @@ app.Run();
 static async Task WriteError(HttpContext ctx)
 {
     var ex = ctx.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
+    if (ex is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+    {
+        ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        await ctx.Response.WriteAsJsonAsync(new { error = TooLargeMessage(ctx) });
+        return;
+    }
     ctx.Response.StatusCode = ex switch
     {
         KeyNotFoundException or FileNotFoundException or DirectoryNotFoundException => 404,
@@ -415,6 +422,16 @@ static async Task WriteError(HttpContext ctx)
         _ => 500,
     };
     await ctx.Response.WriteAsJsonAsync(new { error = ex?.Message ?? "Unknown error" });
+}
+
+/// <summary>Names the limit the upload went over: 4 GB for the imports, Kestrel's 30 MB for the rest.</summary>
+static string TooLargeMessage(HttpContext ctx)
+{
+    var limit = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize;
+    if (limit is not { } bytes) return "The upload is too large.";
+    var size = $"{bytes / 1_000_000.0:0.#} MB";
+    if (bytes >= 1L << 30) size = $"{bytes / (double)(1L << 30):0.#} GB";
+    return $"The upload is too large: the most this server accepts here is {size}.";
 }
 
 // Reports the other files a request read (String.wz for names, ...), so the web app can open a window for each.
@@ -446,6 +463,13 @@ static int FindFreePort(string host, int preferred)
         catch (SocketException) { }
     }
     throw new InvalidOperationException($"No free port found starting at {preferred}.");
+}
+
+/// <summary>Lifts Kestrel's 30 MB body limit for one request: a whole file's export, as a zip or XML, is far over it.</summary>
+static void AllowLargeUpload(HttpContext context)
+{
+    if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        limit.MaxRequestBodySize = MaxUpload;
 }
 
 record OpenRequest(string Path, string? Encryption);

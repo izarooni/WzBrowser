@@ -679,14 +679,17 @@ export function createApi(base: string) {
          * directories, .imgs and sub-properties (created when missing), PNGs canvases, and each folder's .props restores
          * delay, origin, pixel formats and the other values. `quality` as for setPng; by default the exported format.
          */
-        importZip: (id: string, path: string, zip: Blob, quality?: string) =>
-            request<ImportResult>(`/api/files/${id}/import?path=${q(path)}${quality ? `&quality=${q(quality)}` : ""}`, {
+        importZip: (id: string, path: string, zip: Blob, quality?: string) => {
+            requireImportSize(zip.size);
+            return request<ImportResult>(`/api/files/${id}/import?path=${q(path)}${quality ? `&quality=${q(quality)}` : ""}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/zip" },
                 body: zip,
-            }),
+            });
+        },
         /** Server XML (.img.xml) into a node: .imgs into the file or a folder, properties into an .img or property. */
         importXml: (id: string, path: string, files: File[], replace: boolean) => {
+            requireImportSize(files.reduce((total, file) => total + file.size, 0));
             const form = new FormData();
             for (const file of files) form.append("files", file, file.name);
             return request<XmlImportResult>(`/api/files/${id}/import-xml?path=${q(path)}&replace=${replace}`, { method: "POST", body: form });
@@ -714,3 +717,12 @@ export function createApi(base: string) {
 }
 
 export type Api = ReturnType<typeof createApi>;
+
+/** The most the server accepts for an import (its MaxUpload), so an upload over it fails at once, not after sending it all. */
+const MAX_IMPORT_BYTES = 4 * 2 ** 30;
+
+function requireImportSize(bytes: number) {
+    if (bytes <= MAX_IMPORT_BYTES) return;
+    const size = (bytes / 2 ** 30).toFixed(1);
+    throw new Error(`The upload is too large (${size} GB): the most this server accepts for an import is 4 GB.`);
+}
