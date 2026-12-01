@@ -770,8 +770,8 @@ public sealed partial class WzService(string? root = null)
     }
 
     /// <summary>
-    /// Adds a new property to an image or property. The name must be free and, for the types that hold one, the value
-    /// must parse; both are checked before anything is added.
+    /// Adds a new property to an image or property, or a new directory or .img to the file root or a directory. The name
+    /// must be free and, for the types that hold one, the value must parse; both are checked before anything is added.
     /// </summary>
     public NodeEditResult CreateNode(string id, NodeCreateRequest req)
     {
@@ -779,38 +779,74 @@ public sealed partial class WzService(string? root = null)
         lock (entry.Lock)
         {
             var path = Normalize(req.Path);
-            if (Resolve(entry.File, path) is not IPropertyContainer parent)
-                throw new InvalidDataException("Properties can only be added to an image or a property that holds others.");
-
             var name = req.Name?.Trim() ?? "";
             if (name.Length == 0) throw new ArgumentException("A name is required.");
             if (name.Contains('/')) throw new ArgumentException("A name can't contain '/'.");
-            if (parent[name] is { } other) throw new InvalidDataException($"'{other.Name}' already exists here.");
-
             var type = req.Type?.Trim().ToLowerInvariant() ?? "";
-            WzImageProperty prop = type switch
-            {
-                "vector" => new WzVectorProperty(name, 0, 0),
-                "uol" => new WzUOLProperty(name, ""),
-                "sub" => new WzSubProperty(name),
-                "null" => new WzNullProperty(name),
-                _ => NewValueProperty(name, type),
-            };
-            if (type is not ("sub" or "null"))
-            {
-                if (string.IsNullOrWhiteSpace(req.Value)) throw new ArgumentException($"A {type} property needs a value.");
-                SetValue(prop, req.Value);
-            }
-            if (parent is WzConvexProperty && prop is not WzExtended)
-                throw new InvalidDataException($"A convex property can't hold a {type}; add a vector, link or sub-property instead.");
 
-            using var edit = new EditScope(entry).Watch(parent);
-            parent.AddProperty(prop);
-            MarkChanged(parent);
-            Touch(entry);
-            Record($"Add {prop.Name}", edit.Finish());
-            return new NodeEditResult(Join(path, prop.Name), Describe(prop), Describe(id, entry));
+            var parent = Resolve(entry.File, path);
+            if (parent is WzFile file) parent = file.WzDirectory;
+            if (parent is WzDirectory directory) return CreateInDirectory(id, entry, path, directory, name, type);
+            if (parent is not IPropertyContainer container)
+                throw new InvalidDataException("Properties can only be added to an image or a property that holds others.");
+            return CreateProperty(id, entry, path, container, name, type, req.Value);
         }
+    }
+
+    /// <summary>Adds an empty directory or .img (".img" is appended when missing) to the file root or a directory.</summary>
+    private NodeEditResult CreateInDirectory(string id, Entry entry, string path, WzDirectory parent, string name, string type)
+    {
+        if (type == "image" && !name.EndsWith(".img", StringComparison.OrdinalIgnoreCase)) name += ".img";
+        if (ChildOf(parent, name) is { } other) throw new InvalidDataException($"'{other.Name}' already exists here.");
+
+        using var edit = new EditScope(entry).Watch(parent);
+        WzObject added;
+        switch (type)
+        {
+            case "directory":
+                var directory = new WzDirectory(name, entry.File);
+                parent.AddDirectory(directory);
+                added = directory;
+                break;
+            case "image":
+                var image = new WzImage(name) { Parsed = true, Changed = true };
+                parent.AddImage(image);
+                added = image;
+                break;
+            default:
+                throw new InvalidDataException("A directory only holds directories and .img files; add properties inside an .img.");
+        }
+        Touch(entry);
+        Record($"Add {added.Name}", edit.Finish());
+        return new NodeEditResult(Join(path, added.Name), Describe(added), Describe(id, entry));
+    }
+
+    private NodeEditResult CreateProperty(string id, Entry entry, string path, IPropertyContainer parent, string name, string type, string? value)
+    {
+        if (parent[name] is { } other) throw new InvalidDataException($"'{other.Name}' already exists here.");
+
+        WzImageProperty prop = type switch
+        {
+            "vector" => new WzVectorProperty(name, 0, 0),
+            "uol" => new WzUOLProperty(name, ""),
+            "sub" => new WzSubProperty(name),
+            "null" => new WzNullProperty(name),
+            _ => NewValueProperty(name, type),
+        };
+        if (type is not ("sub" or "null"))
+        {
+            if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException($"A {type} property needs a value.");
+            SetValue(prop, value);
+        }
+        if (parent is WzConvexProperty && prop is not WzExtended)
+            throw new InvalidDataException($"A convex property can't hold a {type}; add a vector, link or sub-property instead.");
+
+        using var edit = new EditScope(entry).Watch(parent);
+        parent.AddProperty(prop);
+        MarkChanged(parent);
+        Touch(entry);
+        Record($"Add {prop.Name}", edit.Finish());
+        return new NodeEditResult(Join(path, prop.Name), Describe(prop), Describe(id, entry));
     }
 
     /// <summary>Writes the current state to a NEW file. The original is never overwritten.</summary>

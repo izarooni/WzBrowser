@@ -3,7 +3,7 @@ import type { ObjRef, WzNode } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { baseName, canPaste, joinPath, parentPath } from "../lib/paths";
 import { dnd, useActions, useWorkspaceData, type ClipItem, type TreeEvent } from "../lib/workspace";
-import { ArrowUp, ChevronRight, ChevronsIn, Copy, Document, Download, ExclamationTriangle, Folder, Music, Photo, Search, Upload, XMark } from "./icons";
+import { ArrowUp, ChevronRight, ChevronsIn, Copy, Document, Download, ExclamationTriangle, Folder, Music, Photo, Plus, Search, Upload, XMark } from "./icons";
 import { EDITABLE, invalid } from "../lib/values";
 import { isFieldLimit } from "../lib/field-limit";
 import { FieldLimitEditor } from "./field-limit-editor";
@@ -446,10 +446,15 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         catch (e) { ws.toast("error", errorMessage(e)); }
     };
 
-    /** Where a new property goes from `path`: the node itself if it can hold properties, else its parent. */
+    /** Where a new node goes from `path`: the node itself if it can hold new ones, else its parent. */
     const createTarget = (path: string): string | null => {
-        for (const p of path ? [path, parentPath(path)] : [""]) if (PROPERTY_HOLDERS.has(typeAt(p).type)) return p;
+        for (const p of path ? [path, parentPath(path)] : [""]) if (CONTAINERS.has(typeAt(p).type)) return p;
         return null;
+    };
+
+    const startCreating = (into: string) => {
+        setCreating(into);
+        if (into) expand(into);
     };
 
     const importItems = (path: string): MenuItem[] => [
@@ -475,14 +480,14 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
             items.push({ label: `Paste “${clipboard.name}”${target !== path ? ` into ${target ? `“${baseName(target)}”` : "the file"}` : ""}`, shortcut: "Ctrl+V", onSelect: () => pasteHere(path) });
         }
         const into = readOnly ? null : createTarget(path);
-        if (into != null) items.push({ label: `New property${into !== path ? ` in “${baseName(into)}”` : ""}…`, onSelect: () => { setCreating(into); expand(into); } });
+        if (into != null) items.push({ label: `${newLabel(typeAt(into).type)}${into !== path ? ` in “${baseName(into)}”` : ""}…`, onSelect: () => startCreating(into) });
         if (path) items.push({ label: "Copy path", onSelect: () => void copyText(path).catch(() => ws.toast("error", "The clipboard is blocked.")) });
 
         const saves: MenuItem[] = [];
         if (node.type === "canvas") saves.push({ label: "Save PNG", icon: <Download className="size-4" />, onSelect: () => void saveCanvas(path) });
         if (node.hasChildren && node.type !== "canvas") saves.push({ label: "Export all images", icon: <Photo className="size-4" />, onSelect: () => void exportImages(path) });
         if (node.type === "image") saves.push({ label: "Export to XML", icon: <Document className="size-4" />, onSelect: () => void exportXml(path) });
-        if (!readOnly && IMPORT_TARGETS.has(node.type)) saves.push(...importItems(path));
+        if (!readOnly && CONTAINERS.has(node.type)) saves.push(...importItems(path));
         if (saves.length) items.push(...(items.length ? [{ kind: "separator" } as const] : []), ...saves);
 
         if (path && !readOnly) {
@@ -636,6 +641,17 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
                             </button>
                         )}
                     </label>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            onClick={() => startCreating("")}
+                            aria-label="New directory or image in the file"
+                            title="New directory or .img in the file"
+                            className="grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                        >
+                            <Plus className="size-5" />
+                        </button>
+                    )}
                     {!readOnly && (
                         <button
                             type="button"
@@ -980,10 +996,17 @@ function imageFileName(path: string): string {
     return `${name.replace(/[\\:*?"<>|]/g, "_") || "canvas"}.png`;
 }
 
-/** Nodes a property can be added to. */
-const PROPERTY_HOLDERS = new Set(["image", "sub", "convex", "canvas"]);
-/** What "Import zip…" can put a zip into: the file, its folders, .imgs and the properties that hold others. */
-const IMPORT_TARGETS = new Set(["file", "directory", "image", "sub", "convex", "canvas"]);
+/**
+ * What "New…" and the imports can add to: the file and its folders (which take directories and .imgs), .imgs and the
+ * properties that hold others.
+ */
+const CONTAINERS = new Set(["file", "directory", "image", "sub", "convex", "canvas"]);
+const DIRECTORY_HOLDERS = new Set(["file", "directory"]);
+
+function newLabel(type: string) {
+    if (DIRECTORY_HOLDERS.has(type)) return "New directory or image";
+    return "New property";
+}
 
 /** Directories and images can't be renamed (MapleLib indexes them by name); everything below an image can. */
 const NOT_PROPERTY = new Set(["file", "directory", "image"]);

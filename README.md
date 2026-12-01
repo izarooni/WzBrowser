@@ -99,7 +99,7 @@ Each opened file is a window on a canvas. Pan by dragging the background (or wit
 
 ![Dragging nodes between files and deleting them](drag_drop_delete.gif)
 
-Drag a node from one window onto a folder or image in another to copy it (hold **Shift** to move it instead). Select a node and press **Delete** to remove it. Edits stay in memory until you press **Ctrl+S**, which always writes a new file (`Map.edited.wz`, …) and leaves the original untouched.
+Drag a node from one window onto a folder or image in another to copy it (hold **Shift** to move it instead). Select a node and press **Delete** to remove it. Right-click an .img or property and choose **New property…** to add one; right-click a folder (or, for the file itself, use the **+** button above the tree) to add an empty directory or .img. Edits stay in memory until you press **Ctrl+S**, which always writes a new file (`Map.edited.wz`, …) and leaves the original untouched.
 
 ![Exporting every image under a node](extract_multiple_images.gif)
 

@@ -133,7 +133,8 @@ public sealed class WzMcpTools(WzService wz)
         "result names the failing op. Edits stay in memory (the web app shows them as unsaved) until wz_save. Ops:\n" +
         "- set: {op, file, path, value[, name]} sets a property's value (and optionally renames it).\n" +
         "- rename: {op, file, path, name}.\n" +
-        "- create: {op, file, path (the image or property to add to), name, type, value}. Types: int, short, long, float, double, string, vector, uol, sub, null (sub and null take no value).\n" +
+        "- create: {op, file, path (the image or property to add to), name, type, value}. Types: int, short, long, float, double, string, vector, uol, sub, null (sub and null take no value). " +
+        "Under the file root (\"\") or a directory, the types are directory and image instead (no value; image appends .img when missing).\n" +
         "- delete: {op, file, path}.\n" +
         "- copy / move: {op, file, path (source), targetFile (defaults to file), targetPath (container; \"\" = file root)}. A name clash gets a _copy suffix.\n" +
         "Values: numbers in invariant form (range-checked for the property's type), vectors as \"x, y\", uol as the link path. " +
