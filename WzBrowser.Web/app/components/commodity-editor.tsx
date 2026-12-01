@@ -6,7 +6,7 @@ import { useNames } from "../lib/use-names";
 import { EDITABLE, INTEGER, invalid } from "../lib/values";
 import { useActions } from "../lib/workspace";
 import { CategorySidebar, snTab, tabKey, type TabFilter } from "./category-sidebar";
-import { PaneResizer, usePaneWidth } from "./pane-resizer";
+import { PANE_MIDDLE, PaneResizer, usePaneWidth } from "./pane-resizer";
 import { Plus, Search, XMark } from "./icons";
 import { RefCtx, RefLink, type RefContext } from "./ref-link";
 
@@ -494,6 +494,7 @@ export const CommodityEditor = memo(function CommodityEditor({ fileId, revision,
             <div className="flex min-h-0 flex-1">
             <CategorySidebar
                 width={tabsPane.width}
+                minWidth={tabsPane.min}
                 fileId={fileId}
                 revision={revision}
                 counts={counts}
@@ -506,7 +507,7 @@ export const CommodityEditor = memo(function CommodityEditor({ fileId, revision,
                 onSelect={selectTab}
             />
             <PaneResizer pane={tabsPane} side="left" label="Resize the Cash Shop tabs" />
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className={`flex min-h-0 flex-1 flex-col ${PANE_MIDDLE}`}>
                 <div className="flex flex-wrap items-center gap-3 border-b border-zinc-100 p-3 dark:border-zinc-800">
                     <label className="relative block min-w-48 flex-1">
                         <Search className="search-icon" />

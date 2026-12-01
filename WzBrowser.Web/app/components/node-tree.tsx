@@ -12,7 +12,7 @@ import { download } from "../lib/download";
 import { copyText } from "../lib/copy-text";
 import { ContextMenu, type MenuItem } from "./context-menu";
 import { NewPropertyDialog } from "./new-property-dialog";
-import { PaneResizer, paneVar, usePaneWidth, type PaneWidth } from "./pane-resizer";
+import { PANE_MIDDLE, PaneResizer, paneVar, usePaneWidth, type PaneWidth } from "./pane-resizer";
 import { errorMessage } from "../lib/errors";
 
 type Level =
@@ -612,7 +612,7 @@ export const NodeTree = memo(function NodeTree({ fileId }: { fileId: string }) {
         // A container query can only react to an ancestor, so the layout switch lives on the inner div.
         <div className="@container flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className={`flex min-h-0 flex-1 flex-col ${PANE_MIDDLE}`}>
                 <div className="flex items-center gap-2 border-b border-zinc-100 p-3 dark:border-zinc-800">
                     <label className="relative block min-w-0 flex-1">
                         <Search className="search-icon" />
@@ -809,7 +809,7 @@ function Detail({ pane, fileId, path, node, fileName, childCount, canPasteHere, 
     useEffect(() => { setImgFailed(false); }, [revision]);
 
     const shell = "max-h-[42%] shrink-0 overflow-auto border-t border-zinc-100 dark:border-zinc-800"
-        + " @xl:max-h-none @xl:w-(--pane-w) @xl:border-l @xl:border-t-0";
+        + " @xl:max-h-none @xl:w-(--pane-w) @xl:min-w-(--pane-min) @xl:shrink @xl:border-l @xl:border-t-0";
 
     if (path == null || !node) {
         return (

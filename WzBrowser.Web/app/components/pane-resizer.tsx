@@ -3,6 +3,11 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 const STORAGE_PREFIX = "wzbrowser.pane.";
 /** How wide the row's middle stays while a pane is dragged wider. */
 const MIDDLE_MIN_WIDTH = 200;
+/**
+ * The same floor as a class for the row's middle, so a narrower window shrinks the panes (down to their min) rather
+ * than squeezing the middle away and leaving a pane too wide to drag back.
+ */
+export const PANE_MIDDLE = "min-w-50";
 
 /** A side pane's width, remembered per pane (every window with that pane shares it). */
 export interface PaneWidth {
@@ -39,9 +44,17 @@ function writeWidth(key: string, width: number, initial: number) {
     } catch { /* not persisted */ }
 }
 
-/** The width as a CSS variable, for panes that only take it at some container sizes (`@xl:w-(--pane-w)`). */
+/** The pane's width, which it may shrink from (with `shrink`) when the window narrows, but never below its min. */
+export function paneStyle(pane: PaneWidth): CSSProperties {
+    return { width: pane.width, minWidth: pane.min };
+}
+
+/**
+ * The width and min as CSS variables, for panes that only take them at some container sizes
+ * (`@xl:w-(--pane-w) @xl:min-w-(--pane-min)`).
+ */
 export function paneVar(pane: PaneWidth) {
-    return { "--pane-w": `${pane.width}px` } as CSSProperties;
+    return { "--pane-w": `${pane.width}px`, "--pane-min": `${pane.min}px` } as CSSProperties;
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -69,7 +82,8 @@ export function PaneResizer({ pane, side, label, className = "" }: {
         event.stopPropagation();
         const handle = event.currentTarget;
         handle.setPointerCapture(event.pointerId);
-        drag.current = { startX: event.clientX, startWidth: pane.width, maxWidth: widestAllowed(handle, pane) };
+        const startWidth = shownWidth(handle, side) ?? pane.width;
+        drag.current = { startX: event.clientX, startWidth, maxWidth: widestAllowed(handle, pane, startWidth) };
         setDragging(true);
     }
 
@@ -128,11 +142,21 @@ export function PaneResizer({ pane, side, label, className = "" }: {
 }
 
 /** The widest the pane may get: as wide as leaves the row's middle its minimum, and no wider than its max. */
-function widestAllowed(handle: HTMLElement, pane: PaneWidth) {
+function widestAllowed(handle: HTMLElement, pane: PaneWidth, startWidth: number) {
     const wrapper = handle.parentElement;
     const row = wrapper?.parentElement;
     if (!wrapper || !row) return pane.max;
-    return pane.width + Math.max(0, middleWidth(row, wrapper) - MIDDLE_MIN_WIDTH);
+    return startWidth + Math.max(0, middleWidth(row, wrapper) - MIDDLE_MIN_WIDTH);
+}
+
+/** How wide the pane is on screen, which is less than its stored width while a narrow window shrinks it. */
+function shownWidth(handle: HTMLElement, side: "left" | "right") {
+    const wrapper = handle.parentElement;
+    let pane: Element | null | undefined;
+    if (side === "left") pane = wrapper?.previousElementSibling;
+    else pane = wrapper?.nextElementSibling;
+    if (pane instanceof HTMLElement) return pane.offsetWidth;
+    return null;
 }
 
 /** The width of the row's flexible middle: the row less every other child, the handle's wrapper excluded. */

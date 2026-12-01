@@ -25,6 +25,7 @@ export type TabFilter = null | { category: number; sub?: number } | "other";
  */
 export const CategorySidebar = memo(function CategorySidebar({
     width,
+    minWidth,
     fileId,
     revision,
     counts,
@@ -37,6 +38,7 @@ export const CategorySidebar = memo(function CategorySidebar({
     onOpenRaw,
 }: {
     width: number;
+    minWidth: number;
     fileId: string;
     revision: number;
     /** Entries per tab, keyed by {@link tabKey}; null while Commodity.img loads. */
@@ -134,8 +136,8 @@ export const CategorySidebar = memo(function CategorySidebar({
     return (
         <nav
             aria-label="Cash Shop tabs"
-            style={{ width }}
-            className="flex shrink-0 flex-col overflow-y-auto border-r border-zinc-100 py-2 text-[13px] dark:border-zinc-800"
+            style={{ width, minWidth }}
+            className="flex shrink flex-col overflow-y-auto border-r border-zinc-100 py-2 text-[13px] dark:border-zinc-800"
         >
             <Row label="All entries" count={total} active={selected === null} onClick={() => onSelect(null)} strong />
             {error && <p role="alert" className="px-3 py-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}

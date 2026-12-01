@@ -6,7 +6,7 @@ import { mapId } from "../lib/game-ids";
 import { useActions, type TreeEvent } from "../lib/workspace";
 import { MapCanvas } from "./map-canvas";
 import { usePagedList } from "./map-panels";
-import { PaneResizer, usePaneWidth } from "./pane-resizer";
+import { PANE_MIDDLE, PaneResizer, paneStyle, usePaneWidth } from "./pane-resizer";
 
 /** Whether an edit could have added or removed maps, rather than changed something inside one. */
 function changesMaps({ reset, reload, reloadUnder }: TreeEvent) {
@@ -110,7 +110,7 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
 
     return (
         <div className="flex min-h-0 flex-1">
-            <nav aria-label="Maps" style={{ width: pane.width }} className="flex shrink-0 flex-col border-r border-zinc-100 dark:border-zinc-800">
+            <nav aria-label="Maps" style={paneStyle(pane)} className="flex shrink flex-col border-r border-zinc-100 dark:border-zinc-800">
                 <div className="p-2">
                     <input
                         value={filter}
@@ -140,7 +140,7 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
                         onDelete={() => void deleteMap(current)}
                     />
                 )
-                : <p className="grid flex-1 place-items-center p-8 text-sm text-zinc-500">Pick a map to edit.</p>}
+                : <p className={`grid flex-1 place-items-center p-8 text-sm text-zinc-500 ${PANE_MIDDLE}`}>Pick a map to edit.</p>}
         </div>
     );
 }

@@ -77,7 +77,7 @@ import {
 } from "./icons";
 import { MapPalette, type Tool } from "./map-palette";
 import { InspectPanel, ItemList, MapPanel, MinimapOverlay, ProblemList } from "./map-panels";
-import { PaneResizer, usePaneWidth } from "./pane-resizer";
+import { PANE_MIDDLE, PaneResizer, paneStyle, usePaneWidth } from "./pane-resizer";
 
 const ALL_LAYERS = -1;
 const LAYERS = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -1073,7 +1073,7 @@ export function MapCanvas({ fileId, path, mapIds, revision, onOpenRaw, onOpenMap
 
     return (
         <>
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className={`flex flex-1 flex-col ${PANE_MIDDLE}`}>
                 <div data-label-bounds className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-100 px-3 py-1.5 text-xs dark:border-zinc-800">
                     <select
                         aria-label="Layer"
@@ -1176,8 +1176,8 @@ export function MapCanvas({ fileId, path, mapIds, revision, onOpenRaw, onOpenMap
             </div>
             <PaneResizer pane={pane} side="right" label="Resize the panel" />
             <aside
-                style={{ width: pane.width }}
-                className="flex shrink-0 flex-col overflow-hidden border-l border-zinc-100 dark:border-zinc-800"
+                style={paneStyle(pane)}
+                className="flex shrink flex-col overflow-hidden border-l border-zinc-100 dark:border-zinc-800"
             >
                 <div role="tablist" aria-label="Panel" className="flex shrink-0 border-b border-zinc-100 px-1 dark:border-zinc-800">
                     {TABS.map((option) => (

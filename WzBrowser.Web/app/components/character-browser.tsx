@@ -16,7 +16,7 @@ import { EDITABLE, invalid } from "../lib/values";
 import { useActions, useWorkspaceData } from "../lib/workspace";
 import { InlineEdit } from "./node-tree";
 import { PropertyRow } from "./property-row";
-import { PaneResizer, usePaneWidth, type PaneWidth } from "./pane-resizer";
+import { PANE_MIDDLE, PaneResizer, paneStyle, usePaneWidth, type PaneWidth } from "./pane-resizer";
 import { SizePicker, SIZES, Thumbnail, useThumbnailSize } from "./canvas-gallery";
 import { Photo, Search, XMark } from "./icons";
 
@@ -179,11 +179,12 @@ export const CharacterBrowser = memo(function CharacterBrowser({ fileId, kind, r
                 section={section}
                 error={error}
                 width={menuPane.width}
+                minWidth={menuPane.min}
                 onPick={pick}
             />
             <PaneResizer pane={menuPane} side="left" label="Resize the section menu" />
 
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className={`flex flex-1 flex-col ${PANE_MIDDLE}`}>
                 <div className={`flex shrink-0 items-center gap-3 px-4 py-2 ${DIVIDER}`}>
                     <label className="relative min-w-0 max-w-64 flex-1">
                         <Search className="search-icon" />
@@ -284,18 +285,19 @@ function itemCountText(shown: CharacterItem[] | null, items: CharacterItem[] | n
     return `${shown.length.toLocaleString()} of ${items.length.toLocaleString()} ${noun}`;
 }
 
-function SectionMenu({ sections, section, error, width, onPick }: {
+function SectionMenu({ sections, section, error, width, minWidth, onPick }: {
     sections: CharacterSection[] | null;
     section: string | null;
     error: string | null;
     width: number;
+    minWidth: number;
     onPick: (path: string) => void;
 }) {
     return (
         <nav
             aria-label="Sections"
-            style={{ width }}
-            className={"flex shrink-0 flex-col overflow-y-auto border-r border-zinc-100 py-2 text-[13px]"
+            style={{ width, minWidth }}
+            className={"flex shrink flex-col overflow-y-auto border-r border-zinc-100 py-2 text-[13px]"
                 + " dark:border-zinc-800"}
         >
             {!sections && !error && (
@@ -534,8 +536,8 @@ function Details({ pane, fileId, kind, revision, section, item, onOpenRaw, onClo
     return (
         <aside
             aria-label={kind === "skill" ? "Skill details" : "Item details"}
-            style={{ width: pane.width }}
-            className="flex shrink-0 flex-col overflow-y-auto border-l border-zinc-100 dark:border-zinc-800"
+            style={paneStyle(pane)}
+            className="flex shrink flex-col overflow-y-auto border-l border-zinc-100 dark:border-zinc-800"
         >
             <div className={`flex items-start gap-3 p-4 pb-3 ${DIVIDER}`}>
                 <div className="min-w-0 flex-1 space-y-1">

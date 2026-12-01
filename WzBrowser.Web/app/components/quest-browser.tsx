@@ -4,7 +4,7 @@ import { useConnection } from "../lib/connection";
 import { useActions } from "../lib/workspace";
 import { NewQuestForm } from "./new-quest-form";
 import { Search, XMark } from "./icons";
-import { PaneResizer, paneVar, usePaneWidth } from "./pane-resizer";
+import { PANE_MIDDLE, PaneResizer, paneVar, usePaneWidth } from "./pane-resizer";
 import { QuestDetailView, QuestSelectionView, type QuestView } from "./quest-detail";
 import { errorMessage } from "../lib/errors";
 
@@ -216,7 +216,7 @@ export const QuestBrowser = memo(function QuestBrowser({ fileId, revision, onOpe
                 <div
                     style={paneVar(listPane)}
                     className={"flex max-h-[45%] min-h-0 shrink-0 flex-col border-b border-zinc-100 dark:border-zinc-800"
-                        + " @xl:max-h-none @xl:w-(--pane-w) @xl:border-b-0 @xl:border-r"}
+                        + " @xl:max-h-none @xl:w-(--pane-w) @xl:min-w-(--pane-min) @xl:shrink @xl:border-b-0 @xl:border-r"}
                 >
                     <div className="border-b border-zinc-100 p-3 dark:border-zinc-800">
                         <label className="relative block">
@@ -328,7 +328,7 @@ export const QuestBrowser = memo(function QuestBrowser({ fileId, revision, onOpe
                 </div>
 
                 <PaneResizer pane={listPane} side="left" label="Resize the quest list" className="hidden @xl:block" />
-                <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+                <div className={`min-h-0 flex-1 overflow-auto ${PANE_MIDDLE}`}>
                     {history.length > 0 && !selectionShown && (
                         <div className="sticky top-0 z-10 border-b border-zinc-100 bg-white/90 px-6 py-2.5 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90">
                             <button type="button" onClick={goBack} className="flex max-w-full items-center gap-2 rounded-lg px-2 py-1 text-[13px] font-medium text-accent-700 transition hover:bg-accent-50 dark:text-accent-300 dark:hover:bg-accent-600/15">
