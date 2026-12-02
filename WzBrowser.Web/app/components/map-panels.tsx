@@ -347,7 +347,7 @@ const MAP_OPTIONAL: Record<string, string> = {
 
 /** The map's own values, music and minimap. The music only plays when it's asked to. */
 export function MapPanel({
-    fileId, layout, readOnly, disabled, onSet, onDeleteValue, onRelink, onMinimap, onExport, onReveal,
+    fileId, layout, readOnly, disabled, onSet, onDeleteValue, onRelink, onMinimap, onExport,
 }: {
     fileId: string;
     layout: MapLayout;
@@ -358,8 +358,6 @@ export function MapPanel({
     onRelink: () => void;
     onMinimap: () => void;
     onExport: () => void;
-    /** Shows the map in the raw tree. Left out when there's no raw tree. */
-    onReveal?: () => void;
 }) {
     const { api } = useConnection();
     const { info } = layout;
@@ -396,9 +394,6 @@ export function MapPanel({
                 <button type="button" onClick={onExport} title="Saves what's shown as a picture" className={SMALL_BUTTON}>
                     Export PNG
                 </button>
-                {onReveal && (
-                    <button type="button" onClick={onReveal} className={SMALL_BUTTON}>Find in raw tree</button>
-                )}
             </div>
             <ul className={VALUE_LIST}>
                 {Object.entries(info).map(([name, value]) => (

@@ -702,6 +702,15 @@ export function MapCanvas({ fileId, path, mapIds, revision, onOpenRaw, onOpenMap
         }
     }
 
+    async function exportXml() {
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        try {
+            await download(api.xmlUrl(fileId, path), `${name}.xml`);
+        } catch (reason) {
+            actions.toast("error", `Couldn't export “${name}” to XML: ${errorMessage(reason)}`);
+        }
+    }
+
     // ------------------------------------------------------------ pointer and keys
 
     function mapPoint(event: MouseEvent): Point {
@@ -1123,6 +1132,24 @@ export function MapCanvas({ fileId, path, mapIds, revision, onOpenRaw, onOpenMap
                     >
                         Fit to screen
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => void exportXml()}
+                        title="Downloads this map's .img as server XML, unsaved edits included"
+                        className="btn-outline px-2 py-1 text-xs"
+                    >
+                        Export to XML
+                    </button>
+                    {onOpenRaw && (
+                        <button
+                            type="button"
+                            onClick={() => onOpenRaw(path)}
+                            title="Shows this map's .img in the raw tree"
+                            className="btn-outline px-2 py-1 text-xs"
+                        >
+                            Find in raw tree
+                        </button>
+                    )}
                     {!readOnly && (
                         <button
                             type="button"
@@ -1251,7 +1278,6 @@ export function MapCanvas({ fileId, path, mapIds, revision, onOpenRaw, onOpenMap
                             onRelink={() => void apply("Link footholds", relinkFootholds(layout))}
                             onMinimap={() => void redrawMinimap()}
                             onExport={() => void exportPicture()}
-                            onReveal={onOpenRaw && (() => onOpenRaw(path))}
                         />
                     )}
                 </div>
