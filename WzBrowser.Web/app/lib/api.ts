@@ -215,7 +215,8 @@ export interface HistoryStep { id: number; label: string; files: string[] }
 export interface EditHistory { steps: HistoryStep[]; done: number }
 
 /** A map in an open Map file; `path` is its .img. */
-export interface MapEntry { id: number; path: string; name: string | null }
+/** `id` is null for a map without one, like UI's login screen (MapLogin.img), which `name` names. */
+export interface MapEntry { id: number | null; path: string; name: string | null }
 export type MapItemKind = "back" | "tile" | "obj" | "life" | "reactor" | "portal" | "foothold" | "ladder" | "seat"
     | "area" | "misc" | "bounds";
 /**

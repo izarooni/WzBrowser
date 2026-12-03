@@ -4,8 +4,9 @@ using MapleLib.WzLib.WzProperties;
 
 namespace WzBrowser.Api;
 
+/// <param name="Id">Null for a map that has no id, like UI's login screen (MapLogin.img).</param>
 /// <param name="Path">The map's .img in the file.</param>
-public record MapEntryDto(int Id, string Path, string? Name);
+public record MapEntryDto(int? Id, string Path, string? Name);
 
 /// <summary>One thing placed in a map.</summary>
 /// <param name="Kind">"back", "tile", "obj", "life", "reactor", "portal", "foothold", "ladder", "seat",
@@ -63,16 +64,28 @@ public sealed partial class WzService
 
     private static readonly Regex MapImageName = new(@"^\d{9}\.img$");
     private static readonly Regex MapFolderName = new(@"^Map\d$");
+    /// <summary>The maps UI draws behind the login screens: MapLogin.img, MapLogin1.img, ...</summary>
+    private static readonly Regex LoginMapName = new(@"^MapLogin\d*\.img$");
 
-    /// <summary>A Map file with maps in it, which leaves out the modular parts that only hold tiles, objects, ...</summary>
-    private static bool IsMapFile(string path, WzDirectory root) =>
-        TopOf(path).Equals("Map", StringComparison.OrdinalIgnoreCase) && MapImages(root).Any();
+    /// <summary>
+    /// A Map file with maps in it, which leaves out the modular parts that only hold tiles, objects, ..., or a UI file
+    /// with a login screen's map.
+    /// </summary>
+    private static bool IsMapFile(string path, WzDirectory root)
+    {
+        var top = TopOf(path);
+        var holdsMaps = top.Equals("Map", StringComparison.OrdinalIgnoreCase)
+            || top.Equals("UI", StringComparison.OrdinalIgnoreCase);
+        return holdsMaps && MapImages(root).Any();
+    }
 
-    /// <summary>Every map's .img: in Map/Map0 ... Map/Map9, or at the root of a modular part.</summary>
+    private static bool IsMapName(string name) => MapImageName.IsMatch(name) || LoginMapName.IsMatch(name);
+
+    /// <summary>Every map's .img: in Map/Map0 ... Map/Map9, or at the root of a modular part or of UI.</summary>
     private static IEnumerable<(string Path, WzImage Image)> MapImages(WzDirectory root)
     {
         foreach (var image in root.WzImages)
-            if (MapImageName.IsMatch(image.Name))
+            if (IsMapName(image.Name))
                 yield return (image.Name, image);
         if (root.GetDirectoryByName("Map") is not { } maps) yield break;
         foreach (var folder in maps.WzDirectories)
@@ -93,27 +106,40 @@ public sealed partial class WzService
     {
         var normalized = Normalize(path);
         var name = normalized[(normalized.LastIndexOf('/') + 1)..];
-        if (!MapImageName.IsMatch(name)) throw new ArgumentException("That isn't a map.");
+        if (!IsMapName(name)) throw new ArgumentException("That isn't a map.");
         return normalized;
     }
 
     public List<MapEntryDto> EditorMaps(string id)
     {
         var entry = GetMapFile(id);
-        List<(int Id, string Path)> maps;
+        List<(int? Id, string Path, string Name)> maps;
         NameIndex names;
         lock (entry.Lock)
         {
             maps = MapImages(entry.File.WzDirectory)
-                .Select(map => (int.Parse(map.Image.Name[..^4]), map.Path))
+                .Select(map => (MapIdOf(map.Image.Name), map.Path, map.Image.Name[..^4]))
                 .ToList();
             names = entry.Names ??= new NameIndex(entry.Path, InRoot);
         }
-        var found = names.Resolve("map", maps.Select(map => map.Id));
+        var found = names.Resolve("map", maps.Where(map => map.Id != null).Select(map => map.Id!.Value));
         return maps
-            .OrderBy(map => map.Id)
-            .Select(map => new MapEntryDto(map.Id, map.Path, found.GetValueOrDefault(map.Id)))
+            .OrderBy(map => map.Id ?? -1)
+            .ThenBy(map => map.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(map => new MapEntryDto(map.Id, map.Path, NameOf(map)))
             .ToList();
+
+        string? NameOf((int? Id, string Path, string Name) map)
+        {
+            if (map.Id is not { } mapId) return map.Name;
+            return found.GetValueOrDefault(mapId);
+        }
+    }
+
+    private static int? MapIdOf(string imageName)
+    {
+        if (!MapImageName.IsMatch(imageName)) return null;
+        return int.Parse(imageName[..^4]);
     }
 
     public MapLayoutDto MapLayout(string id, string path)
@@ -657,7 +683,8 @@ public sealed partial class WzService
             throw new InvalidDataException($"This file has no {name} folder for that id.");
         }
         // A modular part holds the maps of one folder at its root.
-        if (MapImages(root).Any(map => map.Image.Name[0] == name[^1])) return (root, "");
+        if (MapImages(root).Any(map => MapImageName.IsMatch(map.Image.Name) && map.Image.Name[0] == name[^1]))
+            return (root, "");
         throw new InvalidDataException("Maps with that first digit are in another file.");
     }
 

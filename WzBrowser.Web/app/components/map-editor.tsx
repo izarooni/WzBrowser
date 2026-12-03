@@ -13,6 +13,16 @@ function changesMaps({ reset, reload, reloadUnder }: TreeEvent) {
     return reset || reloadUnder !== undefined || reload?.some((folder) => !folder.includes(".img"));
 }
 
+/** The map's id, or for one without (UI's MapLogin.img), its .img's name. */
+function mapCode(map: MapEntry) {
+    if (map.id !== null) return mapId(map.id);
+    return map.path.slice(map.path.lastIndexOf("/") + 1).replace(/\.img$/, "");
+}
+
+function hasId(id: number | null): id is number {
+    return id !== null;
+}
+
 /** A Map file's maps, searched by id or name, and the one picked in an editor. */
 export function MapEditor({ fileId, revision, onOpenRaw }: {
     fileId: string;
@@ -53,10 +63,10 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
 
     const needle = filter.trim().toLowerCase();
     const matching = useMemo(function filterMaps() {
-        const matches = (map: MapEntry) => `${mapId(map.id)} ${map.name ?? ""}`.toLowerCase().includes(needle);
+        const matches = (map: MapEntry) => `${mapCode(map)} ${map.name ?? ""}`.toLowerCase().includes(needle);
         return (maps ?? []).filter(matches);
     }, [maps, needle]);
-    const mapIds = useMemo(() => new Set((maps ?? []).map((map) => map.id)), [maps]);
+    const mapIds = useMemo(() => new Set((maps ?? []).map((map) => map.id).filter(hasId)), [maps]);
 
     function changeFilter(text: string) {
         setFilter(text);
@@ -80,7 +90,7 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
     }
 
     async function deleteMap(map: MapEntry) {
-        const label = map.name ? `${map.name} (${mapId(map.id)})` : mapId(map.id);
+        const label = map.name ? `${map.name} (${mapCode(map)})` : mapCode(map);
         const deleted = await actions.deleteNode(fileId, map.path, label, {
             strings: true,
             body: "The map is removed from this file, and its name from String, in memory only. "
@@ -102,7 +112,7 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
                         : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
                 >
                     <span className="block truncate">{map.name ?? "Unnamed"}</span>
-                    <span className="block font-mono text-[11px] text-zinc-500">{mapId(map.id)}</span>
+                    <span className="block font-mono text-[11px] text-zinc-500">{mapCode(map)}</span>
                 </button>
             </li>
         );
