@@ -159,7 +159,8 @@ export interface PasteResult {
 }
 
 /** The sprite a map object points at. `link` is set when that sprite is a link (UOL, _inlink, _outlink). */
-export interface ObjRef { path: string; node: WzNode; link: string | null }
+/** `fileId`: the open file the sprite is in, which may be another Map.wz part than the map's. */
+export interface ObjRef { fileId: string; path: string; node: WzNode; link: string | null }
 
 export interface SaveResult { path: string; size: number; file: OpenedFile }
 

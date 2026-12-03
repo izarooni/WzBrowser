@@ -1105,7 +1105,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const MAX_FRAMES = 128;
-const DEFAULT_DELAY = 100;
+const DEFAULT_DELAY = 1000;
 
 /** Placed map objects (`Map/Map1/140010000.img/3/obj/8` and its `oS`/`l0`/... children). */
 const OBJ_PATH = /\/obj\/\d+(\/[^/]+)?$/;
@@ -1113,7 +1113,7 @@ const OBJ_PATH = /\/obj\/\d+(\/[^/]+)?$/;
 /** Shows the sprite a map object refers to (`Obj/{oS}.img/{l0}/{l1}/{l2}`), or the link it is when it's a link. */
 function ObjPreview({ fileId, path }: { fileId: string; path: string }) {
     const { api } = useConnection();
-    const revision = useWorkspaceData().files[fileId]?.revision;
+    const files = useWorkspaceData().files;
     const [state, setState] = useState<
         { status: "loading" } | { status: "none" } | { status: "error"; message: string } | { status: "ready"; ref: ObjRef }
     >({ status: "loading" });
@@ -1142,6 +1142,8 @@ function ObjPreview({ fileId, path }: { fileId: string; path: string }) {
     if (state.status === "error") body = failure(state.message);
     else {
         const { ref } = state;
+        // The sprite can be in another Map.wz part than the map, opened in the background.
+        const revision = files[ref.fileId]?.revision;
         if (ref.link != null) body = (
             <div className="rounded-xl bg-zinc-50 p-3 text-[13px] dark:bg-zinc-950">
                 <span className="text-zinc-500">Link → </span><span className="break-all font-mono">{ref.link}</span>
@@ -1149,11 +1151,11 @@ function ObjPreview({ fileId, path }: { fileId: string; path: string }) {
         );
         else if (ref.node.type === "canvas") body = imgFailed ? failure("Couldn't render this image.") : (
             <div className={box}>
-                <img src={api.pngUrl(fileId, ref.path, revision)} alt={ref.node.name} draggable={false} onError={() => setImgFailed(true)}
+                <img src={api.pngUrl(ref.fileId, ref.path, revision)} alt={ref.node.name} draggable={false} onError={() => setImgFailed(true)}
                     style={{ imageRendering: "pixelated", maxWidth: "none" }} />
             </div>
         );
-        else body = <FrameAnimation fileId={fileId} path={ref.path} minFrames={1} fallback={failure("No frames found for this object.")} />;
+        else body = <FrameAnimation fileId={ref.fileId} path={ref.path} fallback={failure("No frames found for this object.")} />;
     }
 
     return (
@@ -1167,12 +1169,14 @@ function ObjPreview({ fileId, path }: { fileId: string; path: string }) {
     );
 }
 
-/** Plays the numbered canvas children of a property (e.g. `smile0`, `effect/skill/overSwingDouble/0`) as an animation. */
-function FrameAnimation({ fileId, path, minFrames = 2, fallback = null }: {
+/**
+ * Plays the canvas children of a property (e.g. `smile0`, `effect/skill/overSwingDouble/0`) as an animation, in name
+ * order with numbers compared as numbers. A single picture shows on its own.
+ */
+function FrameAnimation({ fileId, path, fallback = null }: {
     fileId: string;
     path: string;
-    /** Fewer numbered canvases than this and nothing (or `fallback`) is shown. */
-    minFrames?: number;
+    /** Shown instead when there is no canvas child. */
     fallback?: ReactNode;
 }) {
     const { api } = useConnection();
@@ -1189,10 +1193,10 @@ function FrameAnimation({ fileId, path, minFrames = 2, fallback = null }: {
             try {
                 const kids = await api.children(fileId, path);
                 const canvases = kids
-                    .filter((k) => k.type === "canvas" && /^\d+$/.test(k.name))
-                    .sort((a, b) => Number(a.name) - Number(b.name))
+                    .filter((k) => k.type === "canvas")
+                    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
                     .slice(0, MAX_FRAMES);
-                if (canvases.length < minFrames) { if (!cancelled) setEmpty(true); return; }
+                if (canvases.length === 0) { if (!cancelled) setEmpty(true); return; }
                 // A frame's own "delay" child (ms) sets how long it shows; missing or unreadable falls back to the default.
                 const delays = await Promise.all(canvases.map(async (c) => {
                     try {
@@ -1205,7 +1209,7 @@ function FrameAnimation({ fileId, path, minFrames = 2, fallback = null }: {
             } catch { if (!cancelled) setEmpty(true); /* not an animation */ }
         })();
         return () => { cancelled = true; };
-    }, [api, fileId, path, minFrames]);
+    }, [api, fileId, path]);
 
     const count = frames?.length ?? 0;
     useEffect(() => {

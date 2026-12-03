@@ -40,7 +40,8 @@ public record OpenedFileDto(
 public record SoundData(byte[] Bytes, string ContentType);
 
 /// <param name="Link">Set when the sprite is a link (UOL, _inlink, _outlink): its value, shown instead of the image.</param>
-public record ObjRefResult(string Path, NodeDto Node, string? Link);
+/// <param name="FileId">The open file the sprite is in: the map's own, or a Map.wz part next to it.</param>
+public record ObjRefResult(string FileId, string Path, NodeDto Node, string? Link);
 
 /// <param name="Replace">When the target already holds a node of the same name, replace it instead of pasting a renamed copy.</param>
 public record PasteRequest(string SourceId, string SourcePath, string? TargetPath, bool Move, bool Replace = false);
@@ -575,25 +576,58 @@ public sealed partial class WzService(string? root = null)
 
     /// <summary>
     /// For a placed map object (".../obj/8" or one of its children such as "l0"), the sprite it refers to at
-    /// "Obj/{oS}.img/{l0}/{l1}/{l2}" in the same file. Null when the node isn't an object or the sprite is missing.
+    /// "Obj/{oS}.img/{l0}/{l1}/{l2}": in the same file when it has one, else in the Map.wz files next to it (a modular
+    /// install keeps Obj in its own parts). Null when the node isn't an object.
     /// </summary>
     public ObjRefResult? ObjRef(string id, string path)
     {
         var entry = Get(id);
+        string spritePath;
         lock (entry.Lock)
         {
             var node = Resolve(entry.File, path) as WzImageProperty;
-            var obj = node?["oS"] != null ? node : node?.Parent is WzImageProperty p && p["oS"] != null ? p : null;
-            if (obj == null) return null;
+            if (ObjectOf(node) is not { } obj) return null;
 
-            var parts = new[] { "oS", "l0", "l1", "l2" }.Select(n => obj[n]?.GetString()).ToArray();
+            var parts = new[] { "oS", "l0", "l1", "l2" }.Select(name => obj[name]?.GetString()).ToArray();
             if (parts.Any(string.IsNullOrEmpty))
                 throw new KeyNotFoundException("This object is missing one of oS, l0, l1, l2.");
 
-            var targetPath = $"Obj/{parts[0]}.img/{parts[1]}/{parts[2]}/{parts[3]}";
-            var target = Resolve(entry.File, targetPath);
-            return new ObjRefResult(targetPath, Describe(target), LinkOf(target));
+            spritePath = $"{parts[0]}.img/{parts[1]}/{parts[2]}/{parts[3]}";
+            var ownPath = $"Obj/{spritePath}";
+            if (TryResolve(entry.File, ownPath) is { } own)
+                return new ObjRefResult(id, ownPath, Describe(own), LinkOf(own));
         }
+
+        var location = InSibling(entry.Path, "Map", "Obj", FindSprite)
+            ?? throw new KeyNotFoundException($"Obj/{spritePath} wasn't found in this file or the Map.wz files next to it.");
+        var holder = Get(location.FileId);
+        lock (holder.Lock)
+        {
+            var target = Resolve(holder.File, location.Path);
+            return new ObjRefResult(location.FileId, location.Path, Describe(target), LinkOf(target));
+        }
+
+        string? FindSprite(Entry sibling, WzDirectory directory)
+        {
+            var slash = spritePath.IndexOf('/');
+            if (directory.GetImageByName(spritePath[..slash]) is not { } image) return null;
+            if (!image.Parsed) image.ParseImage();
+            return image.GetFromPath(spritePath[(slash + 1)..]) != null ? spritePath : null;
+        }
+    }
+
+    /// <summary>The placed object a node is, or is a direct child of (it has an "oS"); null otherwise.</summary>
+    private static WzImageProperty? ObjectOf(WzImageProperty? node)
+    {
+        if (node?["oS"] != null) return node;
+        if (node?.Parent is WzImageProperty parent && parent["oS"] != null) return parent;
+        return null;
+    }
+
+    private static object? TryResolve(WzFile file, string path)
+    {
+        try { return Resolve(file, path); }
+        catch (KeyNotFoundException) { return null; }
     }
 
     /// <summary>The link a node stands for (a UOL's value, or a canvas' _inlink/_outlink), checking frame 0 of a sub.</summary>
