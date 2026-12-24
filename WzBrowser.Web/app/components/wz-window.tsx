@@ -26,18 +26,37 @@ interface DataView {
     label: string;
     /** The health check's flag saying a pinned library has this data. */
     has: "mobs" | "mobLocations" | "npcs";
-    view: () => ReactNode;
+    /** `onOpenRaw` shows a path in the window's raw tree; undefined on a browse-only server. */
+    view: (fileId: string, onOpenRaw?: (path: string) => void) => ReactNode;
 }
 
 /**
  * The library table a file gets as a tab (see {@link tableTopOf}). The tables read the pinned library, or without one
- * the install the file sits in, from disk, so they don't show unsaved edits.
+ * the install the file sits in, from disk: only the Mobs table shows unsaved edits.
  */
 const DATA_VIEWS: Record<TableTop, DataView> = {
-    mob: { label: "Mobs", has: "mobs", view: () => <MobTable focus={null} /> },
+    mob: {
+        label: "Mobs",
+        has: "mobs",
+        view: (fileId, onOpenRaw) => <MobTable focus={null} fileId={fileId} onOpenRaw={onOpenRaw} />,
+    },
     etc: { label: "Mob Locations", has: "mobLocations", view: () => <MobLocationTable focus={null} /> },
     npc: { label: "NPCs", has: "npcs", view: () => <NpcQuestTable focus={null} /> },
 };
+
+/** The library table a file's window offers as a tab, if any. */
+function dataViewOf(file: OpenedFile, connection: ReturnType<typeof useConnection>) {
+    const tableTop = tableTopOf(file);
+    if (!tableTop) return undefined;
+    const definition = DATA_VIEWS[tableTop];
+    // An older server doesn't say whether the file has MobLocation.img, so its Etc files follow the rule below.
+    if (tableTop === "etc" && file.hasMobLocations !== undefined)
+        return file.hasMobLocations ? definition : undefined;
+    // A pinned library says up front which data it has. Without one the table reads this file's install, which can't
+    // be told without reading it, so the tab is offered and the table says when there's nothing.
+    if (!connection.library || connection[definition.has]) return definition;
+    return undefined;
+}
 
 /** The name of a file's own view's tab, or null when it only has the raw tree. */
 function mainLabelOf(kind: OpenedFile["kind"] | undefined) {
@@ -113,12 +132,7 @@ export const WzWindow = memo(function WzWindow({ win, focused, pan }: {
     const mainLabel = mainLabelOf(file?.kind);
     // Mob, Etc and Npc files (or their modular parts) also get the library's table for that data,
     // browse-only or not.
-    const tableTop = file ? tableTopOf(file) : null;
-    const dataDefinition = tableTop ? DATA_VIEWS[tableTop] : undefined;
-    // A pinned library says up front which data it has. Without one the table reads this file's install, which
-    // can't be told without reading it, so the tab is always offered and the table says when there's nothing.
-    const dataOffered = dataDefinition && (!connection.library || connection[dataDefinition.has]);
-    const dataView = dataOffered ? dataDefinition : undefined;
+    const dataView = file && dataViewOf(file, connection);
     const views: View[] = [];
     if (mainLabel) views.push("main");
     if (dataView) views.push("data");
@@ -286,7 +300,7 @@ export const WzWindow = memo(function WzWindow({ win, focused, pan }: {
             )}
             {!win.collapsed && dataView && isMounted("data") && (
                 <div className={current === "data" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                    <LibraryScopeProvider fileId={win.fileId}>{dataView.view()}</LibraryScopeProvider>
+                    <LibraryScopeProvider fileId={win.fileId}>{dataView.view(win.fileId, openRaw)}</LibraryScopeProvider>
                 </div>
             )}
             {!win.collapsed && !browseOnly && (

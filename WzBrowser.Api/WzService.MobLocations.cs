@@ -44,7 +44,7 @@ public sealed partial class WzService
 
             if (OpenReadOnly(source) is { File: var file })
                 using (file)
-                    if (MobLocationImages.Select(n => file.WzDirectory.GetImageByName(n)).FirstOrDefault(i => i != null) is { } img)
+                    if (MobLocationImage(file.WzDirectory) is { } img)
                         foreach (var mob in img.WzProperties)
                             if (int.TryParse(mob.Name, out var id))
                                 foreach (var map in mob.WzProperties.Select(m => Int(m)).OfType<int>()) Add(id, map);
@@ -88,6 +88,10 @@ public sealed partial class WzService
     public byte[]? MapMinimap(int id) =>
         MapAnchor() is { } anchor ? Preview(LocateNear(anchor, "map", id), "map") : null;
 
+    /// <summary>The root's MobLocation.img (or MobLocations.img), or null when it has neither.</summary>
+    private static WzImage? MobLocationImage(WzDirectory root) =>
+        MobLocationImages.Select(root.GetImageByName).FirstOrDefault(image => image != null);
+
     private string? MobLocationsSource()
     {
         lock (_mobsLock)
@@ -99,7 +103,7 @@ public sealed partial class WzService
                 {
                     if (OpenReadOnly(path) is not { File: var file }) continue;
                     using (file)
-                        if (MobLocationImages.Any(n => file.WzDirectory.GetImageByName(n) != null)) { _mobLocationsSource = path; break; }
+                        if (MobLocationImage(file.WzDirectory) != null) { _mobLocationsSource = path; break; }
                 }
             }
             return _mobLocationsSource is { Length: > 0 } s ? s : null;

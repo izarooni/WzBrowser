@@ -320,15 +320,16 @@ public sealed partial class WzService
     /// </summary>
     private static T WithParsed<T>(WzImage image, Func<WzImage, T> read)
     {
-        var wasParsed = image.Parsed;
-        if (!wasParsed) image.ParseImage();
+        // An edited or pasted image can't be read back from the file once let go of.
+        var keep = image.Parsed || image.Changed;
+        image.ParseImage();
         try
         {
             return read(image);
         }
         finally
         {
-            if (!wasParsed) image.UnparseImage();
+            if (!keep) image.UnparseImage();
         }
     }
 

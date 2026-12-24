@@ -1,14 +1,58 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Mob } from "../lib/api";
+import {
+    memo,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type MouseEvent,
+    type ReactNode,
+    type SyntheticEvent,
+} from "react";
+import type { Mob, OpenedFile } from "../lib/api";
 import { useConnection } from "../lib/connection";
-import { useLibraryApi } from "../lib/library-api";
+import { tableTopOf, useLibraryApi } from "../lib/library-api";
 import { useScrollIntoView, type Focus } from "../lib/focus";
 import { mobId } from "../lib/game-ids";
-import { Search, XMark } from "./icons";
+import { useActions, useWorkspaceData } from "../lib/workspace";
+import { Archive, Search, XMark } from "./icons";
 import { errorMessage } from "../lib/errors";
+import { MobDetails } from "./mob-details";
+import { PANE_MIDDLE, PaneResizer, usePaneWidth } from "./pane-resizer";
 
 /** Rows rendered at a time; "Show more" adds another page. */
 const PAGE = 150;
+/** How long edits have to pause before the stats are read again, in milliseconds. */
+const REFETCH_DELAY = 300;
+
+const HEAD_CELL = [
+    "sticky top-0 border-b border-zinc-200 bg-zinc-50/95 p-0 text-xs font-semibold text-zinc-600 backdrop-blur",
+    "dark:border-zinc-800 dark:bg-zinc-950/95 dark:text-zinc-300",
+].join(" ");
+const SORT_BUTTON = [
+    "flex w-full items-center gap-1 whitespace-nowrap px-3 py-2.5 transition",
+    "hover:text-zinc-900 dark:hover:text-zinc-100",
+].join(" ");
+const BOSSES_ONLY = [
+    "flex shrink-0 cursor-pointer select-none items-center gap-2 text-[13px]",
+    "text-zinc-600 dark:text-zinc-400",
+].join(" ");
+const ROW_BORDER = "border-b border-zinc-100 dark:border-zinc-800/70";
+// Opaque, so the raw tree column can take its row's colour and still cover what scrolls under it.
+const ROW_IDLE = [
+    "bg-white hover:bg-zinc-50 dark:bg-zinc-900",
+    "dark:hover:bg-[color-mix(in_oklab,var(--color-zinc-800)_40%,var(--color-zinc-900))]",
+].join(" ");
+const ROW_FOCUSED = [
+    "bg-[color-mix(in_oklab,var(--color-accent-50)_40%,var(--color-white))]",
+    "dark:bg-[color-mix(in_oklab,var(--color-accent-600)_5%,var(--color-zinc-900))]",
+].join(" ");
+const ROW_SELECTED = "bg-accent-50 dark:bg-[color-mix(in_oklab,var(--color-accent-600)_15%,var(--color-zinc-900))]";
+const BADGE = "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide";
+const NAME_BUTTON = [
+    "rounded text-left font-semibold outline-none hover:text-accent-700 focus-visible:ring-2",
+    "focus-visible:ring-accent-500/60 dark:hover:text-accent-300",
+].join(" ");
 
 const ELEMENT: Record<string, string> = { F: "Fire", I: "Ice", L: "Lightning", S: "Poison", H: "Holy", D: "Dark", P: "Physical" };
 const AFFINITY: Record<string, { label: string; className: string }> = {
@@ -63,13 +107,45 @@ const COLUMNS: readonly Column[] = [
 
 type Sort = { key: string; desc: boolean } | null;
 
-/** Every mob in the library with its stats, one row each, sortable by any column. */
-export const MobTable = memo(function MobTable({ focus }: {
+/** Whether going from one set of open Mob files to the next changed any stats: opening an unedited one doesn't. */
+function statsChanged(before: OpenedFile[], after: OpenedFile[]) {
+    const revisions = new Map(after.map((file) => [file.id, file.revision]));
+    if (before.some((file) => revisions.get(file.id) !== file.revision)) return true;
+    const known = new Set(before.map((file) => file.id));
+    return after.some((file) => file.dirty && !known.has(file.id));
+}
+
+/** Goes up each time an open Mob file is edited, reverted or closed. */
+function useMobEdits() {
+    const { files } = useWorkspaceData();
+    const mobFiles = useMemo(() => Object.values(files).filter((file) => tableTopOf(file) === "mob"), [files]);
+    const seen = useRef(mobFiles);
+    const [edits, setEdits] = useState(0);
+
+    useEffect(function countEdits() {
+        const changed = statsChanged(seen.current, mobFiles);
+        seen.current = mobFiles;
+        if (changed) setEdits((count) => count + 1);
+    }, [mobFiles]);
+
+    return edits;
+}
+
+/**
+ * Every mob in the library with its stats, one row each, sortable by any column. Clicking one shows everything in its
+ * info beside the table, to edit.
+ */
+export const MobTable = memo(function MobTable({ focus, fileId, onOpenRaw }: {
     /** The mob another tab asked to show: it's scrolled to and highlighted. */
     focus: Focus | null;
+    fileId: string;
+    /** Shows a path of this file in its raw tree. Left out when there's no raw tree. */
+    onOpenRaw?: (path: string) => void;
 }) {
-    const { status } = useConnection();
-    const api = useLibraryApi();
+    const { api, status } = useConnection();
+    const library = useLibraryApi();
+    const actions = useActions();
+    const edits = useMobEdits();
     const [mobs, setMobs] = useState<Mob[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState("");
@@ -77,18 +153,64 @@ export const MobTable = memo(function MobTable({ focus }: {
     const [sort, setSort] = useState<Sort>(null);
     const [limit, setLimit] = useState(PAGE);
     const [focused, setFocused] = useState<number | null>(null);
+    const [selectedId, setSelectedId] = useState<number | null>(null);
+    const detailsPane = usePaneWidth("mob-details", 336, 260, 900);
     const applied = useRef<Focus | null>(null);
+    const loadedEdits = useRef<number | null>(null);
     const scrollTo = useScrollIntoView();
 
-    useEffect(() => {
-        if (status !== "online" || mobs) return;
+    useEffect(function loadMobs() {
+        if (status !== "online" || loadedEdits.current === edits) return;
         let cancelled = false;
-        api.mobs().then(
-            (d) => { if (!cancelled) { setMobs(d); setError(null); } },
-            (e) => { if (!cancelled) setError(errorMessage(e)); },
-        );
-        return () => { cancelled = true; };
-    }, [api, status, mobs]);
+
+        function showMobs(list: Mob[]) {
+            if (cancelled) return;
+            loadedEdits.current = edits;
+            setMobs(list);
+            setError(null);
+        }
+
+        function showError(reason: unknown) {
+            if (!cancelled) setError(errorMessage(reason));
+        }
+
+        function fetchMobs() {
+            library.mobs().then(showMobs, showError);
+        }
+
+        const delay = loadedEdits.current === null ? 0 : REFETCH_DELAY;
+        const timer = setTimeout(fetchMobs, delay);
+        return function cancelLoad() {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [library, status, edits]);
+
+    /** Shows a mob's .img in the raw tree: this file's, or that of the Mob file holding it, opened if need be. */
+    const showInRawTree = useCallback(async function showInRawTree(id: number) {
+        try {
+            const { file, path } = await api.mobInfo(fileId, id);
+            if (file.id === fileId) {
+                onOpenRaw?.(path);
+                return;
+            }
+            actions.openFile(file);
+            actions.reveal(file.id, path);
+            // The window may have just been created; wait a frame so it exists before measuring it.
+            requestAnimationFrame(function showMobWindow() {
+                actions.showWindow(file.id);
+            });
+        } catch (reason) {
+            actions.toast("error", errorMessage(reason));
+        }
+    }, [api, actions, fileId, onOpenRaw]);
+    const onShowRaw = onOpenRaw && showInRawTree;
+
+    function closeDetails() {
+        setSelectedId(null);
+    }
+
+    const selected = mobs?.find((mob) => mob.id === selectedId) ?? null;
 
     const sorted = useMemo(() => {
         const list = mobs ?? [];
@@ -110,6 +232,10 @@ export const MobTable = memo(function MobTable({ focus }: {
 
     // A new search or order starts back at the first page.
     const search = (value: string) => { setFilter(value); setLimit(PAGE); };
+    function clearSearch(event: MouseEvent<HTMLButtonElement>) {
+        search("");
+        (event.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+    }
     const showBosses = (on: boolean) => { setBossesOnly(on); setLimit(PAGE); };
 
     // Numbers start from the biggest, names from A; a third click goes back to id order.
@@ -136,115 +262,264 @@ export const MobTable = memo(function MobTable({ focus }: {
         scrollTo(`mob-${mob.id}`);
     }, [focus, mobs, sorted, bossesOnly, scrollTo]);
 
-    const headCell = "sticky top-0 z-10 border-b border-zinc-200 bg-zinc-50/95 p-0 text-xs font-semibold text-zinc-600 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95 dark:text-zinc-300";
-
     return (
-        <div className="flex min-h-0 flex-1 flex-col">
-            <div className="shrink-0 space-y-3 border-b border-zinc-100 px-4 py-3 sm:px-6 dark:border-zinc-800">
-                <div className="flex flex-wrap items-center gap-3">
-                    <label className="relative block min-w-0 flex-1 basis-64">
-                        <Search className="search-icon" />
-                        <input
-                            value={filter}
-                            onChange={(e) => search(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === "Escape") search(""); }}
-                            placeholder="Search by mob name or id…"
-                            aria-label="Search mobs"
-                            className={`search-input ${filter ? "pr-10" : ""}`}
-                        />
-                        {filter && (
+        <div className="flex min-h-0 flex-1">
+            <div className={`flex flex-1 flex-col ${PANE_MIDDLE}`}>
+                <div className="shrink-0 space-y-3 border-b border-zinc-100 px-4 py-3 sm:px-6 dark:border-zinc-800">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <label className="relative block min-w-0 flex-1 basis-64">
+                            <Search className="search-icon" />
+                            <input
+                                value={filter}
+                                onChange={(e) => search(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === "Escape") search(""); }}
+                                placeholder="Search by mob name or id…"
+                                aria-label="Search mobs"
+                                className={`search-input ${filter ? "pr-10" : ""}`}
+                            />
+                            {filter && (
+                                <button
+                                    type="button"
+                                    onClick={clearSearch}
+                                    aria-label="Clear search"
+                                    title="Clear search (Esc)"
+                                    className="search-clear"
+                                >
+                                    <XMark className="size-4" />
+                                </button>
+                            )}
+                        </label>
+                        <label className={BOSSES_ONLY}>
+                            <input
+                                type="checkbox"
+                                checked={bossesOnly}
+                                onChange={(event) => showBosses(event.target.checked)}
+                                className="size-4 accent-accent-600"
+                            />
+                            Bosses only
+                        </label>
+                    </div>
+                    <p className="px-1 text-xs text-zinc-500">{mobCountText(rows, mobs, error)}</p>
+                </div>
+
+                <div className="isolate min-h-0 flex-1 overflow-auto">
+                    {error && <p role="alert" className="error-text">{error}</p>}
+                    {!mobs && !error && (
+                        <div className="space-y-2 p-6">
+                            {Array.from({ length: 8 }, (_, index) => (
+                                <div key={index} className="skeleton h-12 rounded-lg bg-zinc-100 dark:bg-zinc-800" />
+                            ))}
+                        </div>
+                    )}
+                    {mobs && (
+                        <table className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
+                            <thead>
+                                <tr>
+                                    <th className={`z-10 ${HEAD_CELL}`}><span className="sr-only">Sprite</span></th>
+                                    {COLUMNS.map((column) => (
+                                        <SortHeader
+                                            key={column.key}
+                                            column={column}
+                                            sort={sort}
+                                            onSort={toggleSort}
+                                        />
+                                    ))}
+                                    {onShowRaw && (
+                                        <th className={`right-0 z-20 ${HEAD_CELL}`}>
+                                            <span className="sr-only">Raw tree</span>
+                                        </th>
+                                    )}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.slice(0, limit).map((mob) => (
+                                    <MobRow
+                                        key={mob.id}
+                                        mob={mob}
+                                        spriteUrl={library.mobSpriteUrl(mob.id)}
+                                        focused={focused === mob.id}
+                                        selected={selectedId === mob.id}
+                                        onSelect={setSelectedId}
+                                        onShowRaw={onShowRaw}
+                                    />
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                    {mobs && rows.length === 0 && (
+                        <p className="px-6 py-12 text-center text-sm text-zinc-500">No mobs match.</p>
+                    )}
+                    {rows.length > limit && (
+                        <div className="p-4 text-center">
                             <button
                                 type="button"
-                                onClick={(e) => { search(""); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); }}
-                                aria-label="Clear search"
-                                title="Clear search (Esc)"
-                                className="search-clear"
+                                onClick={() => setLimit((l) => l + PAGE)}
+                                className="btn-outline"
                             >
-                                <XMark className="size-4" />
+                                Show more ({(rows.length - limit).toLocaleString()} left)
                             </button>
-                        )}
-                    </label>
-                    <label className="flex shrink-0 cursor-pointer select-none items-center gap-2 text-[13px] text-zinc-600 dark:text-zinc-400">
-                        <input type="checkbox" checked={bossesOnly} onChange={(e) => showBosses(e.target.checked)} className="size-4 accent-accent-600" />
-                        Bosses only
-                    </label>
+                        </div>
+                    )}
                 </div>
-                <p className="px-1 text-xs text-zinc-500">
-                    {mobs ? (rows.length < mobs.length ? `${rows.length.toLocaleString()} of ${mobs.length.toLocaleString()} mobs` : `${mobs.length.toLocaleString()} mobs`) : error ? "" : "Loading…"}
-                </p>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-auto">
-                {error && <p role="alert" className="error-text">{error}</p>}
-                {!mobs && !error && (
-                    <div className="space-y-2 p-6">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton h-12 rounded-lg bg-zinc-100 dark:bg-zinc-800" />)}</div>
-                )}
-                {mobs && (
-                    <table className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
-                        <thead>
-                            <tr>
-                                <th className={headCell}><span className="sr-only">Sprite</span></th>
-                                {COLUMNS.map((c) => {
-                                    const on = sort?.key === c.key;
-                                    return (
-                                        <th key={c.key} scope="col" aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"} className={headCell}>
-                                            <button
-                                                type="button"
-                                                onClick={() => toggleSort(c)}
-                                                title={`${c.title ?? c.label} — click to sort`}
-                                                className={`flex w-full items-center gap-1 whitespace-nowrap px-3 py-2.5 transition hover:text-zinc-900 dark:hover:text-zinc-100 ${c.numeric ? "justify-end" : ""} ${on ? "text-accent-700 dark:text-accent-300" : ""}`}
-                                            >
-                                                {c.label}
-                                                <span aria-hidden className={`w-3 text-center ${on ? "" : "text-zinc-300 dark:text-zinc-600"}`}>{on ? (sort.desc ? "↓" : "↑") : "↕"}</span>
-                                            </button>
-                                        </th>
-                                    );
-                                })}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {rows.slice(0, limit).map((m) => (
-                                <tr key={m.id} id={`mob-${m.id}`} className={`scroll-mt-11 transition-colors ${focused === m.id ? "bg-accent-50/40 dark:bg-accent-600/5" : "hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40"}`}>
-                                    <td className="border-b border-zinc-100 py-1 pl-4 pr-1 sm:pl-6 dark:border-zinc-800/70">
-                                        <span className="grid size-12 place-items-center overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-800">
-                                            <img src={api.mobSpriteUrl(m.id)} alt="" loading="lazy" className="max-h-12 max-w-12 object-contain [image-rendering:pixelated]"
-                                                onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
-                                        </span>
-                                    </td>
-                                    {COLUMNS.map((c) => (
-                                        <td key={c.key} className={`border-b border-zinc-100 px-3 py-1 dark:border-zinc-800/70 ${c.numeric ? "text-right tabular-nums" : ""}`}>
-                                            {c.key === "name" ? (
-                                                <span className="flex min-w-48 flex-col">
-                                                    <span className="flex items-baseline gap-2">
-                                                        <span className="font-semibold">{m.name || <span className="font-normal italic text-zinc-400">(unnamed)</span>}</span>
-                                                        {m.boss && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">Boss</span>}
-                                                        {m.undead && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">Undead</span>}
-                                                    </span>
-                                                    <span className="font-mono text-xs tabular-nums text-zinc-500">
-                                                        {mobId(m.id)}{m.link != null && <span title="Borrows its animations from this mob"> → {mobId(m.link)}</span>}
-                                                    </span>
-                                                </span>
-                                            ) : c.render ? c.render(m) : c.numeric ? num(c.value(m) as number) : c.value(m)}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                )}
-                {mobs && rows.length === 0 && <p className="px-6 py-12 text-center text-sm text-zinc-500">No mobs match.</p>}
-                {rows.length > limit && (
-                    <div className="p-4 text-center">
-                        <button
-                            type="button"
-                            onClick={() => setLimit((l) => l + PAGE)}
-                            className="btn-outline"
-                        >
-                            Show more ({(rows.length - limit).toLocaleString()} left)
-                        </button>
-                    </div>
-                )}
-            </div>
+            {selected && (
+                <>
+                    <PaneResizer pane={detailsPane} side="right" label="Resize the mob's details" />
+                    <MobDetails
+                        key={selected.id}
+                        pane={detailsPane}
+                        fileId={fileId}
+                        mob={selected}
+                        onShowRaw={onShowRaw}
+                        onClose={closeDetails}
+                    />
+                </>
+            )}
         </div>
     );
 });
+
+function SortHeader({ column, sort, onSort }: { column: Column; sort: Sort; onSort: (column: Column) => void }) {
+    let direction: "none" | "ascending" | "descending" = "none";
+    let arrow = "↕";
+    if (sort?.key === column.key) {
+        direction = sort.desc ? "descending" : "ascending";
+        arrow = sort.desc ? "↓" : "↑";
+    }
+    const sorted = direction !== "none";
+    const align = column.numeric ? "justify-end" : "";
+    return (
+        <th scope="col" aria-sort={direction} className={`z-10 ${HEAD_CELL}`}>
+            <button
+                type="button"
+                onClick={() => onSort(column)}
+                title={`${column.title ?? column.label} — click to sort`}
+                className={`${SORT_BUTTON} ${align} ${sorted ? "text-accent-700 dark:text-accent-300" : ""}`}
+            >
+                {column.label}
+                <span aria-hidden className={`w-3 text-center ${sorted ? "" : "text-zinc-300 dark:text-zinc-600"}`}>
+                    {arrow}
+                </span>
+            </button>
+        </th>
+    );
+}
+
+/** "12 mobs", "3 of 12 mobs" while filtered, or "Loading…". */
+function mobCountText(shown: Mob[], mobs: Mob[] | null, error: string | null) {
+    if (!mobs) return error ? "" : "Loading…";
+    if (shown.length === mobs.length) return `${num(mobs.length)} mobs`;
+    return `${num(shown.length)} of ${num(mobs.length)} mobs`;
+}
+
+/** Whether a click ended a drag that selected some of the element's text, to copy it. */
+function selectedTextIn(element: Element) {
+    const selection = window.getSelection();
+    return !!selection && !selection.isCollapsed && selection.containsNode(element, true);
+}
+
+function rowColour(selected: boolean, focused: boolean) {
+    if (selected) return ROW_SELECTED;
+    if (focused) return ROW_FOCUSED;
+    return ROW_IDLE;
+}
+
+function hideBrokenSprite(event: SyntheticEvent<HTMLImageElement>) {
+    event.currentTarget.style.visibility = "hidden";
+}
+
+const MobRow = memo(function MobRow({ mob, spriteUrl, focused, selected, onSelect, onShowRaw }: {
+    mob: Mob;
+    spriteUrl: string;
+    focused: boolean;
+    selected: boolean;
+    onSelect: (id: number) => void;
+    onShowRaw?: (id: number) => void;
+}) {
+    function selectOnClick(event: MouseEvent<HTMLTableRowElement>) {
+        const onButton = (event.target as Element).closest("button");
+        if (!onButton && !selectedTextIn(event.currentTarget)) onSelect(mob.id);
+    }
+
+    function cellContent(column: Column) {
+        if (column.key === "name") return <MobName mob={mob} selected={selected} onSelect={onSelect} />;
+        if (column.render) return column.render(mob);
+        const value = column.value(mob);
+        return typeof value === "number" ? num(value) : value;
+    }
+
+    const rawLabel = `Show ${mob.name || mobId(mob.id)} in raw tree`;
+
+    return (
+        <tr
+            id={`mob-${mob.id}`}
+            onClick={selectOnClick}
+            className={`scroll-mt-11 cursor-pointer transition-colors ${rowColour(selected, focused)}`}
+        >
+            <td className={`py-1 pl-4 pr-1 sm:pl-6 ${ROW_BORDER}`}>
+                <span className="grid size-12 place-items-center overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-800">
+                    <img
+                        src={spriteUrl}
+                        alt=""
+                        loading="lazy"
+                        onError={hideBrokenSprite}
+                        className="max-h-12 max-w-12 object-contain [image-rendering:pixelated]"
+                    />
+                </span>
+            </td>
+            {COLUMNS.map((column) => (
+                <td
+                    key={column.key}
+                    className={`px-3 py-1 ${ROW_BORDER} ${column.numeric ? "text-right tabular-nums" : ""}`}
+                >
+                    {cellContent(column)}
+                </td>
+            ))}
+            {onShowRaw && (
+                <td className={`sticky right-0 bg-inherit px-2 py-1 ${ROW_BORDER}`}>
+                    <button
+                        type="button"
+                        onClick={() => onShowRaw(mob.id)}
+                        aria-label={rawLabel}
+                        title={rawLabel}
+                        className="btn-icon block"
+                    >
+                        <Archive className="size-4" />
+                    </button>
+                </td>
+            )}
+        </tr>
+    );
+});
+
+/** A mob's name, which opens its details, with its badges, id and the mob it borrows its animations from. */
+function MobName({ mob, selected, onSelect }: { mob: Mob; selected: boolean; onSelect: (id: number) => void }) {
+    return (
+        <span className="flex min-w-48 flex-col">
+            <span className="flex items-baseline gap-2">
+                <button
+                    type="button"
+                    onClick={() => onSelect(mob.id)}
+                    aria-expanded={selected}
+                    title="Show its details"
+                    className={NAME_BUTTON}
+                >
+                    {mob.name || <span className="font-normal italic text-zinc-400">(unnamed)</span>}
+                </button>
+                {mob.boss && (
+                    <span className={`${BADGE} bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300`}>Boss</span>
+                )}
+                {mob.undead && (
+                    <span className={`${BADGE} bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300`}>
+                        Undead
+                    </span>
+                )}
+            </span>
+            <span className="font-mono text-xs tabular-nums text-zinc-500">
+                {mobId(mob.id)}
+                {mob.link != null && <span title="Borrows its animations from this mob"> → {mobId(mob.link)}</span>}
+            </span>
+        </span>
+    );
+}

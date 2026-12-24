@@ -8,12 +8,13 @@ export const isDeleteKey = (event: KeyboardEvent) => event.key === "Delete" || e
 
 /**
  * A property's name and value. With `onDelete`, clicking it selects (focuses) it, and Delete or Backspace then deletes
- * it. Keys typed into its value's input are left to the input.
+ * it. Keys typed into its value's input are left to the input. `buttons` go at the end of the row.
  */
-export function PropertyRow({ name, title, onDelete, children }: {
+export function PropertyRow({ name, title, onDelete, buttons, children }: {
     name: string;
     title: string;
     onDelete?: () => void;
+    buttons?: ReactNode;
     children: ReactNode;
 }) {
     function handleKey(event: KeyboardEvent<HTMLElement>) {
@@ -31,8 +32,9 @@ export function PropertyRow({ name, title, onDelete, children }: {
             onKeyDown={onDelete && handleKey}
             className={`${ROW} ${onDelete ? SELECTABLE : ""}`}
         >
-            <span className="max-w-[50%] shrink-0 truncate text-zinc-500" title={title}>{name}</span>
+            <span className="mr-auto max-w-[50%] shrink-0 truncate text-zinc-500" title={title}>{name}</span>
             {children}
+            {buttons}
         </span>
     );
 }

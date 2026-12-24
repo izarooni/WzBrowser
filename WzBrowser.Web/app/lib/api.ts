@@ -42,6 +42,8 @@ export interface OpenedFile {
     revision: number;
     /** The classic file this one is or is part of: "Mob" for Mob.wz, Data/Mob/Mob_000.wz or Packs/Mob_000.ms. */
     top: string;
+    /** The file's root has MobLocation.img, unsaved edits included. An older server doesn't send it. */
+    hasMobLocations?: boolean;
 }
 
 export interface QuestSummary { id: number; name: string }
@@ -193,6 +195,12 @@ export interface Mob {
     physicalAttack: number; magicAttack: number; physicalDefense: number; magicDefense: number;
     accuracy: number; avoid: number; speed: number; boss: boolean; undead: boolean; elements: string | null; link: number | null;
 }
+
+/**
+ * A mob's info node. `file`: the open file holding the mob; `path`: its image there ("0100100.img"); `info`: null when it
+ * has none.
+ */
+export interface MobInfo { file: OpenedFile; path: string; info: PropTree | null }
 
 /**
  * A mob and the maps it spawns in (Etc's MobLocation.img, plus the maps whose life places it).
@@ -418,8 +426,10 @@ export function createApi(base: string) {
         library: () => request<LibraryFile[]>("/api/library"),
         // The library tables. `file` is an open file whose install they read when the server isn't pinned to a
         // folder (components get these bound to their window's file from useLibraryApi); a pinned server ignores it.
-        /** Every mob in the library's Mob data with its stats, ordered by mob id. */
+        /** Every mob in the library's Mob data with its stats, edits to open Mob files included, ordered by mob id. */
         mobs: (file?: Scope) => request<Mob[]>(`/api/mobs${scope(file)}`),
+        /** A mob's info node, from the open file `fileId` or the Mob files next to it. */
+        mobInfo: (fileId: string, mobId: number) => request<MobInfo>(`/api/files/${fileId}/mobs/${mobId}`),
         /** Every mob with the maps it spawns in, ordered by mob id. */
         mobLocations: (file?: Scope) => request<MobLocations>(`/api/mobs/locations${scope(file)}`),
         mobSpriteUrl: (id: number, file?: Scope) => `${base}/api/mobs/${id}/sprite${scope(file)}`,

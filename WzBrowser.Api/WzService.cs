@@ -24,6 +24,7 @@ public record NodeDto(
 /// <param name="Revision">Changes whenever the file's contents change (paste, delete, revert) so views know to refetch.</param>
 /// <param name="Top">The classic file this one is or is part of ("Mob" for Mob.wz, Mob2.wz, Data/Mob/Mob_000.wz or
 /// Packs/Mob_000.ms).</param>
+/// <param name="HasMobLocations">The file's root has MobLocation.img (or MobLocations.img), unsaved edits included.</param>
 public record OpenedFileDto(
     string Id,
     string Name,
@@ -35,7 +36,8 @@ public record OpenedFileDto(
     string? SavedTo,
     string Kind,
     long Revision,
-    string Top);
+    string Top,
+    bool HasMobLocations);
 
 public record SoundData(byte[] Bytes, string ContentType);
 
@@ -668,7 +670,13 @@ public sealed partial class WzService(string? root = null)
     private static OpenedFileDto Describe(string id, Entry entry)
     {
         int count;
-        lock (entry.Lock) count = entry.File.WzDirectory.WzDirectories.Count + entry.File.WzDirectory.WzImages.Count;
+        bool hasMobLocations;
+        lock (entry.Lock)
+        {
+            var root = entry.File.WzDirectory;
+            count = root.WzDirectories.Count + root.WzImages.Count;
+            hasMobLocations = MobLocationImage(root) != null;
+        }
         return new OpenedFileDto(
             id,
             System.IO.Path.GetFileName(entry.Path),
@@ -680,7 +688,8 @@ public sealed partial class WzService(string? root = null)
             entry.SavedTo,
             entry.Kind,
             entry.Revision,
-            TopOf(entry.Path));
+            TopOf(entry.Path),
+            hasMobLocations);
     }
 
     // ------------------------------------------------------------ editing (in memory only)
@@ -1007,12 +1016,18 @@ public sealed partial class WzService(string? root = null)
         _ => node.GetType().Name,
     };
 
-    /// <summary>MapleLib only re-serialises images flagged as changed, and nested edits don't flag the image.</summary>
+    /// <summary>
+    /// MapleLib only re-serialises images flagged as changed, and nested edits don't flag the image. One flagged before
+    /// it's parsed is never read from the file and counts as empty, so it's parsed first.
+    /// </summary>
     private static void MarkChanged(object node)
     {
         switch (node)
         {
-            case WzImage i: i.Changed = true; break;
+            case WzImage image:
+                image.ParseImage();
+                image.Changed = true;
+                break;
             case WzImageProperty p: if (p.ParentImage is { } img) img.Changed = true; break;
         }
     }

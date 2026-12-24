@@ -1,39 +1,22 @@
-import {
-    memo,
-    useEffect,
-    useMemo,
-    useState,
-    type MouseEvent,
-    type ReactNode,
-    type SyntheticEvent,
-} from "react";
+import { memo, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { CharacterItem, CharacterItems, CharacterSection, CharacterText, PropTree } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { errorMessage } from "../lib/errors";
 import { attackSpeed, BONUS, FLAGS, jobs, REQUIRE } from "../lib/item-format";
 import { parentPath } from "../lib/paths";
-import { EDITABLE, invalid } from "../lib/values";
 import { useActions, useWorkspaceData } from "../lib/workspace";
-import { InlineEdit } from "./node-tree";
-import { PropertyRow } from "./property-row";
 import { PANE_MIDDLE, PaneResizer, paneStyle, usePaneWidth, type PaneWidth } from "./pane-resizer";
 import { SizePicker, SIZES, Thumbnail, useThumbnailSize } from "./canvas-gallery";
-import { Photo, Search, XMark } from "./icons";
+import { Search, XMark } from "./icons";
+import {
+    DELETE_BUTTON, DIVIDER, HEADING, InfoNodes, Picture, SECONDARY_BUTTON, shownChildren, Skeleton, type PropertyEdits,
+} from "./info-nodes";
 
 type Kind = "character" | "item" | "skill";
-
-/** Changes to the property at a path in the file. `set` resolves false when the save failed. */
-interface PropertyEdits {
-    set: (path: string, value: string) => Promise<boolean>;
-    remove: (path: string) => void;
-}
 
 interface Listing extends CharacterItems {
     section: string;
 }
-
-/** Pictures, positions and sounds: nothing to read in a list of values. */
-const HIDDEN_TYPES = new Set(["canvas", "uol", "vector", "convex", "sound"]);
 
 const SECTION_BUTTON = [
     "mx-1.5 flex h-8 shrink-0 items-center gap-2 rounded-md px-2.5 text-left outline-none transition-colors",
@@ -41,13 +24,6 @@ const SECTION_BUTTON = [
 ].join(" ");
 const SECTION_ACTIVE = "bg-accent-50 font-medium text-accent-800 dark:bg-accent-600/15 dark:text-accent-200";
 const SECTION_IDLE = "hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60";
-const DELETE_BUTTON = [
-    "btn-secondary px-4 py-2 text-[13px] text-rose-600 hover:bg-rose-50",
-    "dark:text-rose-400 dark:hover:bg-rose-950/40",
-].join(" ");
-const HEADING = "text-[11px] font-semibold uppercase tracking-wide text-zinc-400";
-const DIVIDER = "border-b border-zinc-100 dark:border-zinc-800";
-const SECONDARY_BUTTON = "btn-secondary px-4 py-2 text-[13px]";
 
 /** The section picked last, per kind of file (each has its own menu). */
 function sectionKey(kind: Kind) {
@@ -69,14 +45,6 @@ function rememberSection(kind: Kind, path: string) {
 }
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-/** The values worth listing under a node: everything but pictures, positions and sounds. */
-const shownChildren = (node: PropTree) => (node.children ?? []).filter((child) => !HIDDEN_TYPES.has(child.type));
-
-function Skeleton({ rows, className }: { rows: number; className: string }) {
-    const rowClass = `skeleton rounded bg-zinc-100 dark:bg-zinc-800 ${className}`;
-    return Array.from({ length: rows }, (_, index) => <div key={index} className={rowClass} />);
-}
 
 /**
  * Character.wz, Item.wz or Skill.wz as thumbnails, one section (Weapon, Cap, ... or Consume, Etc, ... or a job) at a
@@ -325,52 +293,6 @@ function SectionMenu({ sections, section, error, width, minWidth, onPick }: {
                 );
             })}
         </nav>
-    );
-}
-
-/**
- * The picture as large as the box allows, scaled by whole steps (up to 4x) so pixel art stays sharp; one larger
- * than the box is shrunk to fit.
- */
-function Picture({ src, width, height }: { src: string; width: number; height: number }) {
-    const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-    const [failed, setFailed] = useState(false);
-    useEffect(function retryNewPicture() {
-        setFailed(false);
-    }, [src]);
-
-    let scale = 1;
-    if (natural) {
-        const fit = Math.min((width - 16) / natural.width, (height - 16) / natural.height);
-        scale = fit >= 1 ? Math.min(4, Math.floor(fit)) : fit;
-    }
-
-    function measure(event: SyntheticEvent<HTMLImageElement>) {
-        const image = event.currentTarget;
-        setNatural({ width: image.naturalWidth || 1, height: image.naturalHeight || 1 });
-    }
-
-    const frame = "grid w-full place-items-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50"
-        + " dark:border-zinc-800 dark:bg-zinc-950";
-    return (
-        <span style={{ height }} className={frame}>
-            {failed ? <Photo className="size-8 text-zinc-300 dark:text-zinc-600" /> : (
-                <img
-                    src={src}
-                    alt=""
-                    draggable={false}
-                    onLoad={measure}
-                    onError={() => setFailed(true)}
-                    style={{
-                        imageRendering: "pixelated",
-                        maxWidth: "none",
-                        width: natural ? natural.width * scale : undefined,
-                        height: natural ? natural.height * scale : undefined,
-                        visibility: natural ? undefined : "hidden",
-                    }}
-                />
-            )}
-        </span>
     );
 }
 
@@ -863,72 +785,5 @@ function InfoView({ info, path, edits }: { info: PropTree; path: string; edits?:
                 </div>
             )}
         </div>
-    );
-}
-
-/** What a list shows before the values below a path, if anything. */
-type Lead = (path: string) => ReactNode;
-
-/** Raw values below `path`, as a list, after what `lead` gives for `path`. */
-function InfoNodes({ nodes, path, edits, lead, className }: {
-    nodes: PropTree[];
-    path: string;
-    edits?: PropertyEdits;
-    lead?: Lead;
-    className: string;
-}) {
-    return (
-        <ul className={className}>
-            {lead?.(path)}
-            {nodes.map((node) => (
-                <InfoNode key={node.name} node={node} path={`${path}/${node.name}`} edits={edits} lead={lead} />
-            ))}
-        </ul>
-    );
-}
-
-/**
- * One raw value at `path`, editable in place when `edits` is given and its type holds a value, with what's below it
- * indented.
- */
-function InfoNode({ node, path, edits, lead }: { node: PropTree; path: string; edits?: PropertyEdits; lead?: Lead }) {
-    const children = shownChildren(node);
-    return (
-        <li>
-            <PropertyRow
-                name={node.name}
-                title={`${node.type} · ${path}`}
-                onDelete={edits && (() => edits.remove(path))}
-            >
-                <InfoValue node={node} path={path} edits={edits} />
-            </PropertyRow>
-            {children.length > 0 && (
-                <InfoNodes
-                    nodes={children}
-                    path={path}
-                    edits={edits}
-                    lead={lead}
-                    className="ml-3 space-y-0.5 border-l border-zinc-100 pl-2 dark:border-zinc-800"
-                />
-            )}
-        </li>
-    );
-}
-
-function InfoValue({ node, path, edits }: { node: PropTree; path: string; edits?: PropertyEdits }) {
-    if (node.value == null || node.children) return null;
-    if (!edits || !EDITABLE.has(node.type))
-        return <span className="break-all text-right text-zinc-800 dark:text-zinc-200">{node.value}</span>;
-    return (
-        <span className="min-w-0 flex-1 text-right text-zinc-800 dark:text-zinc-200">
-            <InlineEdit
-                key={`${path}:${node.value}`}
-                label={node.name}
-                value={node.value}
-                multiline={node.type === "string"}
-                check={(value) => invalid(node.type, value)}
-                onSave={(value) => edits.set(path, value)}
-            />
-        </span>
     );
 }

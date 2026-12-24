@@ -139,8 +139,9 @@ api.MapGet("/library", (WzService wz, HttpContext ctx) => wz.Library(browsableOn
 
 // ---- the library tables ----
 // Each reads the pinned library; without one, `?file=` names an open file whose install it reads instead.
-// Every mob in the library's Mob data with its stats (level, HP, EXP, attack, defence, ...) and String's name.
-MapTable("/mobs", tables => tables.Mobs());
+// Every mob in the library's Mob data with its stats (level, HP, EXP, attack, defence, ...) and String's name, with the
+// edits made to Mob files that are open.
+api.MapGet("/mobs", (string? file, WzService wz) => wz.Mobs(file));
 // Etc's MobLocation.img: each mob and the maps it spawns in, with names, the mob's sprite and the maps' minimaps.
 MapTable("/mobs/locations", tables => tables.MobLocations());
 MapTablePicture("/mobs/{id:int}/sprite", (tables, id) => tables.MobSprite(id));
@@ -243,6 +244,8 @@ api.MapGet("/files/{id}/category", (string id, WzService wz) => wz.Categories(id
 api.MapPost("/files/{id}/category", (string id, CategoryAddRequest req, WzService wz) => wz.AddCategorySub(id, req));
 api.MapPut("/files/{id}/category", (string id, CategoryRenameRequest req, WzService wz) => wz.RenameCategorySub(id, req));
 api.MapPost("/files/{id}/category/delete", (string id, List<string> entries, WzService wz) => wz.DeleteCategorySubs(id, entries));
+// A mob's info node, from this file or the Mob files next to it, with the open file and path to edit it at.
+api.MapGet("/files/{id}/mobs/{mobId:int}", (string id, int mobId, WzService wz) => wz.MobInfo(id, mobId));
 // The map editor: a Map file's maps, what one places, its pictures, the sets of things to
 // place, music and edits.
 api.MapGet("/files/{id}/maps", (string id, WzService wz) => wz.EditorMaps(id));
