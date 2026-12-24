@@ -9,6 +9,16 @@ It comes in two parts:
 | **API** (`WzBrowser.Api` → `WzBrowser.exe`) | A small Windows program that reads and writes `.wz` files on your computer, using [MapleLib](https://github.com/lastbattle/MapleLib). |
 | **Web app** (`WzBrowser.Web`) | The page you use. It's a static site and talks to the API, can be hosted anywhere. |
 
+## Your files stay on your PC
+
+> **The server runs on YOUR PC, and the website does not collect any data at all.**
+
+- **The server is `WzBrowser.exe`, and you run it yourself.** It opens, edits and saves your `.wz` files right on your computer. By default it only listens on `127.0.0.1`, which other computers can't reach.
+- **The website is only the page you look at.** Once it loads, your browser talks straight to the server on your own PC (`http://127.0.0.1:5178`). Your files, folder names and edits are never uploaded to the website.
+- **No accounts, no cookies, no analytics, no tracking.** Settings such as the theme, window layout and recent folders are kept in your own browser, and clearing the site's data removes them.
+
+This changes only if you choose to: by pointing the web app at a server on another computer, by opening yours to the network with `--host`, or by connecting an AI such as Claude (see [MCP](#using-it-from-claude-mcp)), which then receives the data it reads.
+
 ## Quick start
 
 ```powershell
@@ -40,11 +50,13 @@ WzBrowser.exe [--port 5178] [--host 127.0.0.1] [--root FOLDER] [--read-only] [--
 Without a root, the web app can browse your whole disk to open files. With a root:
 - only `.wz` files inside that folder can be opened or saved to;
 - **Open file…** shows a searchable list of them;
-- files get a tab with a table of the whole library's data: Mobs on Mob, Mob Locations on Etc and NPCs on Npc.
+- files get a tab with a table of the whole library's data: Mobs on Mob, Mob Locations on Etc (if it has a `MobLocation.img`) and NPCs on Npc.
 
 Without a root, those tables read the install the open file is in instead (its folder, or up to two folders up).
 
 Character.wz, Item.wz and Skill.wz open on a grid of thumbnails by section (a slot, an inventory tab, a job). Clicking one shows its properties, which can be edited in place, and String's name, description and other text (a skill's per-level descriptions: h, h1, h2, ...), which are saved to String.wz.
+
+Mob.wz's **Mobs** tab lists every monster with its stats. Click one to change, add or remove any of them, or to find it in the raw tree. The table shows unsaved edits.
 
 Map.wz (or a modular part holding maps) opens on a map editor. Click a thing to select it, then drag it; a drag anywhere else, or with the middle button, moves the view, and Shift+drag selects everything in a rectangle. Alt+click reaches what is underneath. Copy, cut and paste (Ctrl+C, Ctrl+X, Ctrl+V, also between maps of the file), duplicate (Ctrl+D), flip (Ctrl+F) and delete, or place and draw new tiles, objects, backgrounds, mobs, NPCs, reactors, portals, footholds, ladders, ropes, seats and areas. A grid can be shown and snapped to, for footholds separately. It also makes new maps and copies of maps, redraws minimaps, checks maps for problems and exports them as pictures.
 
@@ -91,19 +103,30 @@ Chrome and Edge may ask each user to allow the site to reach devices on their lo
 
 ## Using the web app
 
-![WzBrowser web app](commodity_editor.png)
-The **Commodity** tab of `Etc.wz` shows the Cash Shop list as an editable table.
+Click a picture to see it full size.
 
-
-![Moving windows around the canvas](moveable_canvas.gif)
+<table>
+<tr>
+<td width="50%" valign="top"><a href="item_editor.gif"><img src="item_editor.gif" alt="Browsing weapons as thumbnails and editing a sword's attack"></a><br><b>Items, equipment and skills</b><br>Browse <code>Character.wz</code>, <code>Item.wz</code> and <code>Skill.wz</code> as thumbnails and edit properties in place.</td>
+<td width="50%" valign="top"><a href="map_editor.gif"><img src="map_editor.gif" alt="Opening maps and dragging a mob to a new spot in the map editor"></a><br><b>Map editor</b><br>Pick a map, zoom and pan around it, and drag mobs, NPCs, portals and tiles where you want them.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="quest_editor.gif"><img src="quest_editor.gif" alt="Viewing a quest chain and its Edit tab"></a><br><b>Quest editor</b><br>See and change each quest's requirements, dialogue and rewards, and the chain it belongs to.</td>
+<td width="50%" valign="top"><a href="mob_table.gif"><img src="mob_table.gif" alt="Scrolling through the mob table"></a><br><b>Monsters</b><br>Search and sort every mob in <code>Mob.wz</code>. Click one to edit, add or remove its stats.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="cash_shop_editor.gif"><img src="cash_shop_editor.gif" alt="Adding a Cash Shop category and items, then changing prices"></a><br><b>Cash Shop</b><br>Add categories, add several items at once by id, and change prices in <code>Etc.wz</code>.</td>
+<td width="50%" valign="top"><a href="moveable_canvas.gif"><img src="moveable_canvas.gif" alt="Moving windows around the canvas"></a><br><b>Windows on a canvas</b><br>Open several files side by side, then move, resize and collapse them.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="drag_drop_delete.gif"><img src="drag_drop_delete.gif" alt="Dragging nodes between files and deleting them"></a><br><b>Drag and drop</b><br>Drag nodes from one file to another to copy them, or delete them.</td>
+<td width="50%" valign="top"><a href="extract_multiple_images.gif"><img src="extract_multiple_images.gif" alt="Exporting every image under a node"></a><br><b>Export images</b><br>Save every picture under a node as PNGs in one zip.</td>
+</tr>
+</table>
 
 Each opened file is a window on a canvas. Pan by dragging the background (or with the middle mouse button anywhere), and move, resize or collapse windows. When a view reads another file, such as String.wz for names or Npc.wz for an NPC, that file opens in its own window behind it (once per page load, so a window you close stays closed).
 
-![Dragging nodes between files and deleting them](drag_drop_delete.gif)
-
 Drag a node from one window onto a folder or image in another to copy it (hold **Shift** to move it instead). Select a node and press **Delete** to remove it. Right-click an .img or property and choose **New property…** to add one; right-click a folder (or, for the file itself, use the **+** button above the tree) to add an empty directory or .img. Edits stay in memory until you press **Ctrl+S**, which always writes a new file (`Map.edited.wz`, …) and leaves the original untouched.
-
-![Exporting every image under a node](extract_multiple_images.gif)
 
 Right-click a node and choose **Export all images** to save every canvas under it as PNGs in one go, in a zip laid out like the tree. Each folder also gets a small `.props` file with everything else in it (delay, origin, the pixel format, other values, real names), so the zip can go back in: right-click a node and choose **Import zip…**. Folders become .imgs and sub-properties of the same name, created if missing; PNGs become canvases. A zip you make by hand works too: without a `.props`, folders become sub-properties and new pictures are stored lossless.
 
