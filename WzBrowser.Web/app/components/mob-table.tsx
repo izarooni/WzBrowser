@@ -14,6 +14,7 @@ import { useConnection } from "../lib/connection";
 import { tableTopOf, useLibraryApi } from "../lib/library-api";
 import { useScrollIntoView, type Focus } from "../lib/focus";
 import { mobId } from "../lib/game-ids";
+import { isRowClick } from "../lib/row-click";
 import { useActions, useWorkspaceData } from "../lib/workspace";
 import { Archive, Search, XMark } from "./icons";
 import { errorMessage } from "../lib/errors";
@@ -190,16 +191,8 @@ export const MobTable = memo(function MobTable({ focus, fileId, onOpenRaw }: {
     const showInRawTree = useCallback(async function showInRawTree(id: number) {
         try {
             const { file, path } = await api.mobInfo(fileId, id);
-            if (file.id === fileId) {
-                onOpenRaw?.(path);
-                return;
-            }
-            actions.openFile(file);
-            actions.reveal(file.id, path);
-            // The window may have just been created; wait a frame so it exists before measuring it.
-            requestAnimationFrame(function showMobWindow() {
-                actions.showWindow(file.id);
-            });
+            if (file.id === fileId) onOpenRaw?.(path);
+            else actions.openAt(file, path);
         } catch (reason) {
             actions.toast("error", errorMessage(reason));
         }
@@ -413,12 +406,6 @@ function mobCountText(shown: Mob[], mobs: Mob[] | null, error: string | null) {
     return `${num(shown.length)} of ${num(mobs.length)} mobs`;
 }
 
-/** Whether a click ended a drag that selected some of the element's text, to copy it. */
-function selectedTextIn(element: Element) {
-    const selection = window.getSelection();
-    return !!selection && !selection.isCollapsed && selection.containsNode(element, true);
-}
-
 function rowColour(selected: boolean, focused: boolean) {
     if (selected) return ROW_SELECTED;
     if (focused) return ROW_FOCUSED;
@@ -438,8 +425,7 @@ const MobRow = memo(function MobRow({ mob, spriteUrl, focused, selected, onSelec
     onShowRaw?: (id: number) => void;
 }) {
     function selectOnClick(event: MouseEvent<HTMLTableRowElement>) {
-        const onButton = (event.target as Element).closest("button");
-        if (!onButton && !selectedTextIn(event.currentTarget)) onSelect(mob.id);
+        if (isRowClick(event)) onSelect(mob.id);
     }
 
     function cellContent(column: Column) {

@@ -10,6 +10,12 @@ import { errorMessage } from "./errors";
 
 // ------------------------------------------------------------------ windows
 
+/** The file's own view ("main"), the library's table for its kind of data ("data"), and the raw tree. */
+export type View = "main" | "data" | "raw";
+
+/** What a link asks a window to show: its raw tree, or a quest archive's quest. */
+export type WindowRequest = { view: "raw" } | { view: "main"; quest: number };
+
 export interface Win {
     fileId: string;
     x: number;
@@ -20,8 +26,12 @@ export interface Win {
     collapsed: boolean;
     /** Fills the canvas, keeping its place and size for when it's restored. */
     maximized: boolean;
+    /** The last thing a link asked it to show; a new object each time. */
+    request?: WindowRequest;
 }
 type Layout = Pick<Win, "x" | "y" | "w" | "h" | "collapsed" | "maximized">;
+
+type WindowPatch = Partial<Layout & Pick<Win, "request">>;
 
 interface State { wins: Win[]; zTop: number; pan: { x: number; y: number } }
 
@@ -30,7 +40,7 @@ type Action =
     | { type: "remove"; id: string }
     | { type: "keep"; ids: string[] }
     | { type: "focus"; id: string }
-    | { type: "patch"; id: string; patch: Partial<Layout> }
+    | { type: "patch"; id: string; patch: WindowPatch }
     | { type: "pan"; x: number; y: number }
     | { type: "tidy" };
 
@@ -121,7 +131,7 @@ interface Actions {
     openFile: (file: OpenedFile) => void;
     closeWindow: (id: string) => Promise<void>;
     focusWindow: (id: string) => void;
-    patchWindow: (id: string, patch: Partial<Layout>) => void;
+    patchWindow: (id: string, patch: WindowPatch) => void;
     setPan: (x: number, y: number) => void;
     tidy: () => void;
     openPicker: () => void;
@@ -168,6 +178,10 @@ interface Actions {
     refreshed: (files: OpenedFile[]) => void;
     /** Follows a link from a quest archive: opens the file holding the item/NPC/mob/map/skill and reveals it there. */
     followRef: (questFileId: string, kind: LookupKind, id: number) => Promise<void>;
+    /** Shows a node of a file in its window's raw tree, opening the window if it has none. */
+    openAt: (file: OpenedFile, path: string) => void;
+    /** Shows a quest in its archive's window, opening the archive (by its path on disk) if needed. */
+    openQuest: (archivePath: string, quest: number) => Promise<void>;
     toast: (kind: Toast["kind"], text: string) => void;
     /** Asks in the shared dialog; resolves true when confirmed. */
     confirm: (opts: ConfirmOptions) => Promise<boolean>;
@@ -362,18 +376,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         else addWindow(file);
     }, [upsert, addWindow]);
 
+    /** Brings a file's window to the front, opening it if needed, showing what's asked for. */
+    const showInWindow = useCallback(function showInWindow(file: OpenedFile, request: WindowRequest) {
+        openFile(file);
+        dispatch({ type: "patch", id: file.id, patch: { request, collapsed: false } });
+        // The window may have just been created; wait a frame so it exists before measuring it.
+        requestAnimationFrame(() => showWindow(file.id));
+    }, [openFile, showWindow]);
+
+    const openAt = useCallback<Actions["openAt"]>(function openAt(file, path) {
+        showInWindow(file, { view: "raw" });
+        reveal(file.id, path);
+    }, [showInWindow, reveal]);
+
+    const openQuest = useCallback<Actions["openQuest"]>(async function openQuest(archivePath, quest) {
+        try {
+            showInWindow(await api.open(archivePath, null), { view: "main", quest });
+        } catch (reason) {
+            toast("error", errorMessage(reason));
+        }
+    }, [api, showInWindow, toast]);
+
     const followRef = useCallback<Actions["followRef"]>(async (questFileId, kind, id) => {
         try {
             const r = await api.openRef(questFileId, kind, id);
-            upsert(r.file);
-            openFile(r.file);
-            reveal(r.file.id, r.path);
-            // The window may have just been created; wait a frame so it exists before measuring it.
-            requestAnimationFrame(() => showWindow(r.file.id));
+            openAt(r.file, r.path);
         } catch (e) {
             toast("error", errorMessage(e));
         }
-    }, [api, upsert, openFile, reveal, showWindow, toast]);
+    }, [api, openAt, toast]);
 
     const edited = useCallback<Actions["edited"]>((file, reload) => {
         upsert(file);
@@ -629,8 +660,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         tidy: () => dispatch({ type: "tidy" }),
         openPicker: () => setPickerOpen(true),
         paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, importXml, save, revert, subscribe, toast,
-        reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm,
-    }), [openFile, closeWindow, paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, importXml, save, revert, subscribe, toast, reveal, takePendingReveal, showWindow, followRef, edited, refreshed, confirm]);
+        reveal, takePendingReveal, showWindow, openAt, openQuest, followRef, edited, refreshed, confirm,
+    }), [openFile, closeWindow, paste, deleteNode, deleteNodes, editNode, createNode, setCanvasImage, importZip, importXml, save, revert, subscribe, toast, reveal, takePendingReveal, showWindow, openAt, openQuest, followRef, edited, refreshed, confirm]);
 
     return (
         <ActionsCtx.Provider value={actions}>

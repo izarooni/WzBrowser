@@ -215,8 +215,23 @@ export interface MapNpcs { id: number; name: string | null; npcs: number[] }
 
 /** A quest an NPC hands out (`starts`) and/or completes (`ends`). `archive` is the quest archive's library name. */
 export interface NpcQuest { id: number; name: string; archive: string; starts: boolean; ends: boolean }
-/** An NPC that at least one quest in the library starts or ends at. */
-export interface NpcQuests { id: number; name: string | null; quests: NpcQuest[] }
+/** `path` is below the NPC's String entry ("n0") or its .img ("info/trunkPut"). */
+export interface NpcProperty { path: string; value: string }
+/**
+ * `func`: what String says it does ("Storage Keeper"). `known`: the library's Npc data has it; a quest can name one it
+ * doesn't. `texts`: everything String has for it, name and func included; `properties`: the values in its .img.
+ */
+export interface Npc {
+    id: number;
+    name: string | null;
+    func: string | null;
+    known: boolean;
+    texts: NpcProperty[];
+    properties: NpcProperty[];
+    quests: NpcQuest[];
+}
+/** `archives`: each quest archive's path, by the name its quests give. */
+export interface NpcList { npcs: Npc[]; archives: Record<string, string> }
 
 /** An edit to one or more files, by name. */
 export interface HistoryStep { id: number; label: string; files: string[] }
@@ -362,7 +377,7 @@ export interface Health {
     mobLocations?: boolean;
     /** The library has Map files, so `maps()` has something to show. */
     maps?: boolean;
-    /** The library has a quest archive, so `npcQuests()` has something to show. */
+    /** The library has Npc data, so `npcs()` has something to show. */
     npcs?: boolean;
 }
 
@@ -436,8 +451,10 @@ export function createApi(base: string) {
         /** Every map with NPCs in it, ordered by map id. */
         maps: (file?: Scope) => request<MapNpcs[]>(`/api/maps${scope(file)}`),
         mapMinimapUrl: (id: number, file?: Scope) => `${base}/api/maps/${id}/minimap${scope(file)}`,
-        /** Every NPC the library's quests start or end at, ordered by NPC id. */
-        npcQuests: (file?: Scope) => request<NpcQuests[]>(`/api/npcs/quests${scope(file)}`),
+        /** Every NPC in the library, and any other its quests name, ordered by NPC id. */
+        npcs: (file?: Scope) => request<NpcList>(`/api/npcs${scope(file)}`),
+        /** Where an NPC is: the open file `fileId`, or the library's Npc file holding it, opened if needed. */
+        openNpc: (fileId: string, npcId: number) => request<RefOpenResult>(`/api/files/${fileId}/npcs/${npcId}`),
         npcSpriteUrl: (id: number, file?: Scope) => `${base}/api/npcs/${id}/sprite${scope(file)}`,
         history: () => request<EditHistory>("/api/history"),
         /** Undoes or redoes until the action is the last in place (0: none is). `files` are the ones it changed. */

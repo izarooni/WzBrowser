@@ -94,7 +94,8 @@ public sealed class NameIndex
         _kinds.Clear();
     }
 
-    private static string StampOf(string path)
+    /// <summary>A file's path, write time and size, which tell when it has changed on disk.</summary>
+    internal static string StampOf(string path)
     {
         var info = new FileInfo(path);
         if (!info.Exists) return path;

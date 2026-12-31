@@ -103,7 +103,7 @@ app.Use(async (ctx, next) =>
 // no raw tree, node values, images or sounds, and no links into other files (they open in the raw tree). Name lookups
 // and link previews stay.
 var browseOnly = wzService.Root != null && readOnly;
-var rawRoutes = new System.Text.RegularExpressions.Regex(@"^/api/files/[^/]+/(children|search|node|png|pngs|sound|objref|ref/open)/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+var rawRoutes = new System.Text.RegularExpressions.Regex(@"^/api/files/[^/]+/(children|search|node|png|pngs|sound|objref|ref/open|npcs/\d+)/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 app.Use(async (ctx, next) =>
 {
     if (browseOnly && rawRoutes.IsMatch(ctx.Request.Path.Value ?? ""))
@@ -131,7 +131,7 @@ api.MapGet("/health", (WzService wz, HttpContext ctx) => new
     mobs = wz.HasMobs,
     mobLocations = wz.HasMobLocations,
     maps = wz.HasMaps,
-    npcs = wz.HasNpcQuests,
+    npcs = wz.HasNpcs,
 });
 
 // ---- the files a pinned server offers ----
@@ -148,8 +148,8 @@ MapTablePicture("/mobs/{id:int}/sprite", (tables, id) => tables.MobSprite(id));
 // Every map with the NPCs its life places, with its name, and the maps' minimaps.
 MapTable("/maps", tables => tables.Maps());
 MapTablePicture("/maps/{id:int}/minimap", (tables, id) => tables.MapMinimap(id));
-// The NPCs the library's quests start and end at, with the quests, and each NPC's sprite.
-MapTable("/npcs/quests", tables => tables.NpcQuests());
+// Every NPC with String's texts, its own values and the quests that start and end at it, and each NPC's sprite.
+MapTable("/npcs", tables => tables.Npcs());
 MapTablePicture("/npcs/{id:int}/sprite", (tables, id) => tables.NpcSprite(id));
 
 void MapTable<T>(string pattern, Func<WzService, T> read) =>
@@ -246,6 +246,8 @@ api.MapPut("/files/{id}/category", (string id, CategoryRenameRequest req, WzServ
 api.MapPost("/files/{id}/category/delete", (string id, List<string> entries, WzService wz) => wz.DeleteCategorySubs(id, entries));
 // A mob's info node, from this file or the Mob files next to it, with the open file and path to edit it at.
 api.MapGet("/files/{id}/mobs/{mobId:int}", (string id, int mobId, WzService wz) => wz.MobInfo(id, mobId));
+// Where an NPC is: this file, or the library's Npc file holding it (then open), and its .img there.
+api.MapGet("/files/{id}/npcs/{npcId:int}", (string id, int npcId, WzService wz) => wz.OpenNpc(id, npcId));
 // The map editor: a Map file's maps, what one places, its pictures, the sets of things to
 // place, music and edits.
 api.MapGet("/files/{id}/maps", (string id, WzService wz) => wz.EditorMaps(id));

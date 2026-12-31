@@ -3,7 +3,7 @@ import { useConnection } from "../lib/connection";
 import type { OpenedFile } from "../lib/api";
 import { LibraryScopeProvider, tableTopOf, type TableTop } from "../lib/library-api";
 import { folderPath } from "../lib/paths";
-import { MIN_H, MIN_W, useActions, useWorkspaceData, type Win } from "../lib/workspace";
+import { MIN_H, MIN_W, useActions, useWorkspaceData, type View, type Win, type WindowRequest } from "../lib/workspace";
 import { Archive, Download, Maximize, Minus, Plus, Restore, Undo, XMark } from "./icons";
 import { CanvasGallery } from "./canvas-gallery";
 import { CharacterBrowser } from "./character-browser";
@@ -12,15 +12,12 @@ import { MapEditor } from "./map-editor";
 import { MobLocationTable } from "./mob-locations";
 import { MobTable } from "./mob-table";
 import { NodeTree } from "./node-tree";
-import { NpcQuestTable } from "./npc-quests";
+import { NpcTable } from "./npc-table";
 import { QuestBrowser } from "./quest-browser";
 
 type Gesture =
     | { kind: "move"; sx: number; sy: number; x: number; y: number }
     | { kind: "resize"; sx: number; sy: number; w: number; h: number; dx: boolean; dy: boolean };
-
-/** The file's own view ("main"), the library's table for its kind of data ("data"), and the raw tree. */
-type View = "main" | "data" | "raw";
 
 interface DataView {
     label: string;
@@ -41,7 +38,11 @@ const DATA_VIEWS: Record<TableTop, DataView> = {
         view: (fileId, onOpenRaw) => <MobTable focus={null} fileId={fileId} onOpenRaw={onOpenRaw} />,
     },
     etc: { label: "Mob Locations", has: "mobLocations", view: () => <MobLocationTable focus={null} /> },
-    npc: { label: "NPCs", has: "npcs", view: () => <NpcQuestTable focus={null} /> },
+    npc: {
+        label: "NPCs",
+        has: "npcs",
+        view: (fileId, onOpenRaw) => <NpcTable fileId={fileId} onOpenRaw={onOpenRaw} />,
+    },
 };
 
 /** The library table a file's window offers as a tab, if any. */
@@ -88,10 +89,22 @@ function addView(views: ReadonlySet<View>, view: View) {
  * A file's own view: the quest browser, the _Canvas gallery, the Character/Item/Skill thumbnails, the map editor, or
  * Commodity.
  */
-function MainView({ file, onOpenRaw }: { file: OpenedFile; onOpenRaw?: (path: string) => void }) {
+function MainView({ file, request, onOpenRaw }: {
+    file: OpenedFile;
+    /** What a link last asked the window to show. */
+    request?: WindowRequest;
+    onOpenRaw?: (path: string) => void;
+}) {
     switch (file.kind) {
         case "quest":
-            return <QuestBrowser fileId={file.id} revision={file.revision} onOpenRaw={onOpenRaw} />;
+            return (
+                <QuestBrowser
+                    fileId={file.id}
+                    revision={file.revision}
+                    onOpenRaw={onOpenRaw}
+                    focus={request?.view === "main" ? request : null}
+                />
+            );
         case "canvas":
             return <CanvasGallery fileId={file.id} revision={file.revision} onOpenRaw={onOpenRaw} />;
         case "character":
@@ -141,6 +154,10 @@ export const WzWindow = memo(function WzWindow({ win, focused, pan }: {
     // (and with it the views) has loaded.
     const [tab, setTab] = useState<View | null>(null);
     const current = currentViewOf(tab, views);
+    const { request } = win;
+    useEffect(function showRequested() {
+        if (request) setTab(request.view);
+    }, [request]);
     // The main and data views read other files (the NPC table reads Quest.wz, the map editor Npc.wz, ...), so each is
     // only mounted once shown, then kept to hold its state.
     const [shown, setShown] = useState<ReadonlySet<View>>(() => new Set());
@@ -295,7 +312,7 @@ export const WzWindow = memo(function WzWindow({ win, focused, pan }: {
                 tree can be revealed from the main view. */}
             {!win.collapsed && file && mainLabel && isMounted("main") && (
                 <div className={current === "main" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                    <MainView file={file} onOpenRaw={openRaw} />
+                    <MainView file={file} request={request} onOpenRaw={openRaw} />
                 </div>
             )}
             {!win.collapsed && dataView && isMounted("data") && (

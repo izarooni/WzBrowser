@@ -93,13 +93,14 @@ public sealed partial class WzService
     }
 
     private RefLoc? LocateMob(string id, int mobId) =>
-        MobIn(id, mobId) ?? LocateNear(Get(id).Path, "mob", mobId) ?? LocateInLibrary(id, mobId);
+        ImageIn(id, mobId) ?? LocateNear(Get(id).Path, "mob", mobId) ?? LocateInLibrary(id, mobId);
 
-    private RefLoc? MobIn(string id, int mobId)
+    /// <summary>The .img at an open file's root named by a mob's or NPC's id, or null.</summary>
+    private RefLoc? ImageIn(string id, int imageId)
     {
         var entry = Get(id);
         lock (entry.Lock)
-            return Img(entry.File.WzDirectory, $"{mobId:D7}.img", $"{mobId}.img") is { } image
+            return Img(entry.File.WzDirectory, $"{imageId:D7}.img", $"{imageId}.img") is { } image
                 ? new RefLoc(id, image.Name)
                 : null;
     }
@@ -111,7 +112,7 @@ public sealed partial class WzService
     private RefLoc? LocateInLibrary(string id, int mobId)
     {
         if (Tables(id).MobSource(mobId) is not { } source) return null;
-        return MobIn(Open(source, null, hidden: true).Id, mobId);
+        return ImageIn(Open(source, null, hidden: true).Id, mobId);
     }
 
     /// <summary>The library's file with a mob, or null.</summary>

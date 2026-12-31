@@ -42,7 +42,7 @@ export function useLibraryApi() {
         mobSpriteUrl: (id: number) => api.mobSpriteUrl(id, file),
         maps: () => api.maps(file),
         mapMinimapUrl: (id: number) => api.mapMinimapUrl(id, file),
-        npcQuests: () => api.npcQuests(file),
+        npcs: () => api.npcs(file),
         npcSpriteUrl: (id: number) => api.npcSpriteUrl(id, file),
     }), [api, file]);
 }

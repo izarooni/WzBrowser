@@ -34,7 +34,7 @@ interface Connection {
     mobLocations: boolean;
     /** The library has Map files, so the maps its NPCs stand in can be listed (a pinned server only). */
     maps: boolean;
-    /** The library has a quest archive, so its NPCs' quests can be listed (a pinned server only). */
+    /** The library has Npc data to show (a pinned server only). */
     npcs: boolean;
     setBase: (base: string) => void;
     recheck: () => void;
