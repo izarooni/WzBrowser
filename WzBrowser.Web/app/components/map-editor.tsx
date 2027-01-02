@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { MapEntry } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { errorMessage } from "../lib/errors";
+import { useScrollIntoView } from "../lib/focus";
 import { mapId } from "../lib/game-ids";
 import { useActions, type TreeEvent } from "../lib/workspace";
+import { XMark } from "./icons";
 import { MapCanvas } from "./map-canvas";
 import { usePagedList } from "./map-panels";
 import { PANE_MIDDLE, PaneResizer, paneStyle, usePaneWidth } from "./pane-resizer";
@@ -37,7 +39,12 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
     const [current, setCurrent] = useState<MapEntry | null>(null);
     /** Counts the edits that could have added or removed maps, to list them again. */
     const [listing, setListing] = useState(0);
-    const { limit, showMore, reset } = usePagedList();
+    const { limit, showMore, reset, showRow } = usePagedList();
+    const listId = useId();
+    const scrollTo = useScrollIntoView("center");
+    const search = useRef<HTMLInputElement>(null);
+    /** The map a search found, kept while its text is deleted, which matches more and more other maps. */
+    const found = useRef<MapEntry | null>(null);
     const pane = usePaneWidth("map-list", 208, 140, 400);
 
     useEffect(function watchMaps() {
@@ -68,9 +75,46 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
     }, [maps, needle]);
     const mapIds = useMemo(() => new Set((maps ?? []).map((map) => map.id).filter(hasId)), [maps]);
 
+    const rowId = (map: MapEntry) => `${listId}-${map.path}`;
+
+    /** The open map when the search lists it, or else the first one listed. */
+    function searchedMap() {
+        return matching.find((map) => map.path === current?.path) ?? matching[0] ?? null;
+    }
+
     function changeFilter(text: string) {
+        if (!filter.startsWith(text)) found.current = null;
+        else if (needle) found.current ??= searchedMap();
         setFilter(text);
-        reset();
+        if (text.trim()) reset();
+        else showAll();
+    }
+
+    /** Lists every map again, scrolled to the one that was searched for. */
+    function showAll() {
+        const target = found.current ?? current;
+        found.current = null;
+        const index = (maps ?? []).findIndex((map) => map.path === target?.path);
+        if (index < 0) {
+            reset();
+            return;
+        }
+        showRow(index);
+        scrollTo(rowId(maps![index]));
+    }
+
+    function clearFilter() {
+        if (filter) changeFilter("");
+        search.current?.focus();
+    }
+
+    function handleSearchKey(event: KeyboardEvent) {
+        if (event.key === "Escape") clearFilter();
+    }
+
+    function pickMap(map: MapEntry) {
+        found.current = null;
+        setCurrent(map);
     }
 
     function openMap(id: number) {
@@ -102,11 +146,11 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
     function mapButton(map: MapEntry) {
         const active = current?.path === map.path;
         return (
-            <li key={map.path}>
+            <li key={map.path} id={rowId(map)}>
                 <button
                     type="button"
                     aria-current={active}
-                    onClick={() => setCurrent(map)}
+                    onClick={() => pickMap(map)}
                     className={`w-full px-3 py-1.5 text-left text-[13px] ${active
                         ? "bg-accent-50 text-accent-700 dark:bg-accent-600/15 dark:text-accent-200"
                         : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
@@ -122,13 +166,28 @@ export function MapEditor({ fileId, revision, onOpenRaw }: {
         <div className="flex min-h-0 flex-1">
             <nav aria-label="Maps" style={paneStyle(pane)} className="flex shrink flex-col border-r border-zinc-100 dark:border-zinc-800">
                 <div className="p-2">
-                    <input
-                        value={filter}
-                        onChange={(event) => changeFilter(event.target.value)}
-                        placeholder="Map id or name"
-                        aria-label="Search maps"
-                        className="input py-1.5 text-[13px]"
-                    />
+                    <div className="relative">
+                        <input
+                            ref={search}
+                            value={filter}
+                            onChange={(event) => changeFilter(event.target.value)}
+                            onKeyDown={handleSearchKey}
+                            placeholder="Map id or name"
+                            aria-label="Search maps"
+                            className={`input py-1.5 text-[13px] ${filter ? "pr-9" : ""}`}
+                        />
+                        {filter && (
+                            <button
+                                type="button"
+                                onClick={clearFilter}
+                                aria-label="Clear search"
+                                title="Clear search (Esc)"
+                                className="search-clear right-1"
+                            >
+                                <XMark className="size-4" />
+                            </button>
+                        )}
+                    </div>
                 </div>
                 {error && <p role="alert" className="error-text">{error}</p>}
                 <ul className="min-h-0 flex-1 overflow-auto" onScroll={showMore}>

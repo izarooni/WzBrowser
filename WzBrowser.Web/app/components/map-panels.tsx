@@ -201,7 +201,9 @@ export function usePagedList() {
         if (scrollTop + clientHeight > scrollHeight - 200) setLimit((current) => current + PAGE);
     }
     const reset = () => setLimit(PAGE);
-    return { limit, showMore, reset };
+    /** Lists the row at that index, and a page after it. */
+    const showRow = (index: number) => setLimit(index + PAGE);
+    return { limit, showMore, reset, showRow };
 }
 
 /**
