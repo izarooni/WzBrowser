@@ -268,6 +268,8 @@ export interface MapLayout {
 }
 export type MapSetKind = "tile" | "obj" | "back";
 export interface NamedId { id: number; name: string }
+/** What stands in a map and has a file of its own. */
+export type CreatureKind = "mob" | "npc" | "reactor";
 /** A tile ("bsc/0"), object ("house/wall/3") or background ("back/0", "ani/0") that can be placed. */
 export interface MapPiece { path: string; sprite: string }
 /**
@@ -555,6 +557,9 @@ export function createApi(base: string) {
         mapSprites: (id: string, keys: string[]) =>
             request<Record<string, MapSprite>>(
                 `/api/files/${id}/maps/sprites?${keys.map((key) => `key=${q(key)}`).join("&")}`),
+        /** Every mob, NPC or reactor by id; null when the file holding them isn't open. Reactors have no names. */
+        mapCreatures: (id: string, kind: CreatureKind) =>
+            request<NamedId[] | null>(`/api/files/${id}/maps/creatures?kind=${kind}`),
         /** The things whose id or String name contains the text. */
         searchNames: (id: string, kind: Exclude<LookupKind, "quest">, text: string) =>
             request<NamedId[]>(`/api/files/${id}/names?kind=${kind}&q=${q(text)}`),

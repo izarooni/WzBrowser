@@ -102,11 +102,17 @@ public sealed partial class WzService
     /// Opens the file holding what a classic install keeps at `{top}.wz/{dir}` (hidden if it isn't open yet) and runs the
     /// finder against that directory; the finder returns a path relative to it. A modular folder's parts are tried in turn.
     /// </summary>
-    private RefLoc? InSibling(string archivePath, string top, string dir, Func<Entry, WzDirectory, string?> find)
+    private RefLoc? InSibling(
+        string archivePath,
+        string top,
+        string dir,
+        Func<Entry, WzDirectory, string?> find,
+        bool openOnly = false)
     {
         if (WzLayout.Find(archivePath, top, dir) is not var (files, rest)) return null;
         foreach (var path in files)
         {
+            if (openOnly && !_files.ContainsKey(FileId(path))) continue;
             OpenedFileDto dto;
             try { dto = Open(path, null, hidden: true); }
             catch { continue; }

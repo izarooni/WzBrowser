@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { MapPiece, MapSetKind, NamedId } from "../lib/api";
+import type { CreatureKind, MapPiece, MapSetKind, NamedId } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { errorMessage } from "../lib/errors";
 import { useQueuedImage } from "../lib/image-queue";
+import { isBlank } from "../lib/map-scene";
+import { useWorkspaceData } from "../lib/workspace";
+import { Bolt } from "./icons";
 
 /** What clicks on the map place or draw. A piece comes with the ones like it, for random tiles. */
 export type Tool =
@@ -223,51 +226,106 @@ function PiecePicker({ fileId, kind, fixedSet, tool, onTool }: {
     );
 }
 
-/** Mobs or NPCs by id or name. Nothing is read until something's typed. */
-function LifePicker({ fileId, kind, tool, onTool }: {
-    fileId: string;
-    kind: "mob" | "npc";
-    tool: Tool | null;
-    onTool: PickTool;
-}) {
+const CREATURES: Record<CreatureKind, { top: string; label: string; plural: string }> = {
+    mob: { top: "Mob", label: "Mob id or name", plural: "mobs" },
+    npc: { top: "Npc", label: "NPC id or name", plural: "NPCs" },
+    reactor: { top: "Reactor", label: "Reactor id", plural: "reactors" },
+};
+
+/** Creatures listed at a time; scrolling to the end adds more. */
+const CREATURE_PAGE = 100;
+
+const paddedId = (id: number) => String(id).padStart(7, "0");
+
+/** Every creature of a kind: undefined while it's loading, null when the file holding them isn't open. */
+function useCreatures(fileId: string, kind: CreatureKind) {
     const { api } = useConnection();
-    const [text, setText] = useState("");
+    const { files } = useWorkspaceData();
+    const [creatures, setCreatures] = useState<NamedId[] | null>();
+    const holders = Object.values(files).filter((file) => file.top === CREATURES[kind].top);
+    // Changes when one is opened, closed or edited.
+    const version = holders.map((file) => `${file.id}:${file.revision}`).join();
+
+    useEffect(function loadCreatures() {
+        let cancelled = false;
+        function show(list: NamedId[] | null) {
+            if (!cancelled) setCreatures(list);
+        }
+        api.mapCreatures(fileId, kind).then(show, () => show(null));
+        return () => { cancelled = true; };
+    }, [api, fileId, kind, version]);
+    return creatures;
+}
+
+/** The mobs or NPCs String has a name for that match; none until something's typed, and never any reactors. */
+function useFoundNames(fileId: string, kind: CreatureKind, needle: string) {
+    const { api } = useConnection();
     const [found, setFound] = useState<NamedId[]>([]);
-    const needle = text.trim();
 
     useEffect(function searchNames() {
         setFound([]);
-        if (!needle) return;
+        if (!needle || kind === "reactor") return;
+        const named = kind;
         let cancelled = false;
         function showFound(list: NamedId[]) {
             if (!cancelled) setFound(list);
         }
-        function showNone() {
-            if (!cancelled) setFound([]);
-        }
-        const search = () => api.searchNames(fileId, kind, needle).then(showFound, showNone);
+        const search = () => api.searchNames(fileId, named, needle).then(showFound, () => showFound([]));
         const timer = setTimeout(search, 250);
         return () => {
             cancelled = true;
             clearTimeout(timer);
         };
     }, [api, fileId, kind, needle]);
+    return found;
+}
 
-    const isNumber = /^\d+$/.test(needle);
-    const isListed = found.some((entry) => entry.id === Number(needle));
-    // An id String has no name for can still be placed.
-    const listed = isNumber && !isListed ? [{ id: Number(needle), name: "Unnamed" }, ...found] : found;
+function toolFor(kind: CreatureKind, id: string): Tool {
+    if (kind === "reactor") return { kind, id };
+    return { kind: "life", type: kind === "mob" ? "m" : "n", id };
+}
 
-    function lifeButton({ id, name }: NamedId) {
-        const padded = String(id).padStart(7, "0");
-        const place: Tool = { kind: "life", type: kind === "mob" ? "m" : "n", id: padded };
+/**
+ * Mobs, NPCs or reactors to place. When the file holding them is open they're all listed, more as the list is scrolled;
+ * otherwise only what's typed is looked for.
+ */
+function CreaturePicker({ fileId, kind, tool, onTool }: {
+    fileId: string;
+    kind: CreatureKind;
+    tool: Tool | null;
+    onTool: PickTool;
+}) {
+    const { api } = useConnection();
+    const [text, setText] = useState("");
+    const [limit, setLimit] = useState(CREATURE_PAGE);
+    const needle = text.trim().toLowerCase();
+    const creatures = useCreatures(fileId, kind);
+    const isClosed = creatures === null;
+    const found = useFoundNames(fileId, kind, isClosed ? needle : "");
+    const { top, label, plural } = CREATURES[kind];
+
+    const isMatch = ({ id, name }: NamedId) => paddedId(id).includes(needle) || name.toLowerCase().includes(needle);
+    const listed = creatures ? creatures.filter(isMatch) : [...found];
+    // An id that isn't listed can still be placed.
+    const isId = /^\d{1,9}$/.test(needle);
+    const isListed = listed.some((entry) => entry.id === Number(needle));
+    if (isId && !isListed && (isClosed || listed.length === 0)) listed.unshift({ id: Number(needle), name: "" });
+
+    function search(next: string) {
+        setText(next);
+        setLimit(CREATURE_PAGE);
+    }
+
+    function creatureButton({ id, name }: NamedId) {
+        const padded = paddedId(id);
+        const place = toolFor(kind, padded);
         const active = sameTool(tool, place);
         return (
-            <LifeButton
+            <CreatureButton
                 key={id}
                 url={api.mapItemSpriteUrl(fileId, `${kind}/${padded}`)}
                 id={padded}
-                name={name}
+                name={kind === "reactor" ? null : name || "Unnamed"}
                 active={active}
                 onPick={() => onTool(active ? null : place)}
             />
@@ -276,27 +334,57 @@ function LifePicker({ fileId, kind, tool, onTool }: {
 
     return (
         <>
-            <input
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                placeholder={kind === "mob" ? "Mob id or name" : "NPC id or name"}
-                aria-label={kind === "mob" ? "Mob id or name" : "NPC id or name"}
-                className="input py-1.5 text-[13px]"
-            />
-            <ul className="space-y-0.5">{listed.map(lifeButton)}</ul>
+            <div className="sticky top-0 z-10 bg-white py-1 dark:bg-zinc-900">
+                <input
+                    value={text}
+                    onChange={(event) => search(event.target.value)}
+                    placeholder={label}
+                    aria-label={label}
+                    className="input py-1.5 text-[13px]"
+                />
+            </div>
+            {creatures === undefined && <p className="text-xs text-zinc-500">Loading…</p>}
+            {isClosed && <p className="text-xs text-zinc-500">Open {top}.wz to list all its {plural} here.</p>}
+            {creatures && <p className="text-xs text-zinc-500">{listed.length} listed</p>}
+            <ul className="space-y-0.5">
+                {listed.slice(0, limit).map(creatureButton)}
+                {limit < listed.length && (
+                    <ListEnd key={limit} onReach={() => setLimit(limit + CREATURE_PAGE)} />
+                )}
+            </ul>
         </>
     );
 }
 
-function LifeButton({ url, id, name, active, onPick }: {
+/** The end of what's listed so far; calls `onReach` once it's scrolled into view. */
+function ListEnd({ onReach }: { onReach: () => void }) {
+    const ref = useRef<HTMLLIElement>(null);
+    const reach = useRef(onReach);
+    reach.current = onReach;
+    useEffect(function watchEnd() {
+        function checkReached([entry]: IntersectionObserverEntry[]) {
+            if (entry.isIntersecting) reach.current();
+        }
+        const observer = new IntersectionObserver(checkReached);
+        observer.observe(ref.current!);
+        return () => observer.disconnect();
+    }, []);
+    return <li ref={ref} className="p-1 text-xs text-zinc-500">Loading more…</li>;
+}
+
+/** `name` is null for a reactor, which has none. */
+function CreatureButton({ url, id, name, active, onPick }: {
     url: string;
     id: string;
-    name: string;
+    name: string | null;
     active: boolean;
     onPick: () => void;
 }) {
     const ref = useRef<HTMLButtonElement>(null);
-    const { src } = useQueuedImage(url, ref);
+    const { src, failed } = useQueuedImage(url, ref);
+    const [blank, setBlank] = useState(false);
+    const isReactor = name === null;
+    const showsBolt = isReactor && (failed || blank);
     return (
         <li>
             <button
@@ -309,41 +397,22 @@ function LifeButton({ url, id, name, active, onPick }: {
                     : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
             >
                 <span className="grid size-9 shrink-0 place-items-center">
-                    {src && <img src={src} alt="" className="max-h-full max-w-full object-contain" />}
+                    {showsBolt && <Bolt className="size-6 text-orange-500" />}
+                    {src && !showsBolt && (
+                        <img
+                            src={src}
+                            alt=""
+                            onLoad={(event) => setBlank(isBlank(event.currentTarget))}
+                            className="size-9 object-scale-down"
+                        />
+                    )}
                 </span>
                 <span className="min-w-0">
-                    <span className="block truncate">{name}</span>
+                    {name && <span className="block truncate">{name}</span>}
                     <span className="block font-mono text-[11px] text-zinc-500">{id}</span>
                 </span>
             </button>
         </li>
-    );
-}
-
-function ReactorPicker({ tool, onTool }: { tool: Tool | null; onTool: PickTool }) {
-    const [id, setId] = useState("");
-    const place: Tool = { kind: "reactor", id: id.padStart(7, "0") };
-    const active = sameTool(tool, place);
-    return (
-        <div className="flex gap-2">
-            <input
-                value={id}
-                onChange={(event) => setId(event.target.value.replace(/\D/g, ""))}
-                inputMode="numeric"
-                placeholder="Reactor id"
-                aria-label="Reactor id"
-                className="input min-w-0 py-1.5 text-[13px]"
-            />
-            <button
-                type="button"
-                disabled={!id}
-                aria-pressed={active}
-                onClick={() => onTool(active ? null : place)}
-                className="btn-outline py-1.5 disabled:opacity-50"
-            >
-                {active ? "Stop" : "Place"}
-            </button>
-        </div>
     );
 }
 
@@ -442,10 +511,9 @@ export function MapPalette({ fileId, layer, tileSet, tool, onTool, randomTiles, 
                     onTool={onTool}
                 />
             )}
-            {(source === "mob" || source === "npc") && (
-                <LifePicker key={source} fileId={fileId} kind={source} tool={tool} onTool={onTool} />
+            {(source === "mob" || source === "npc" || source === "reactor") && (
+                <CreaturePicker key={source} fileId={fileId} kind={source} tool={tool} onTool={onTool} />
             )}
-            {source === "reactor" && <ReactorPicker tool={tool} onTool={onTool} />}
             {source === "portal" && (
                 <>
                     <p className="text-xs text-zinc-500">Only the types with script ask the server to run one.</p>
@@ -453,7 +521,11 @@ export function MapPalette({ fileId, layer, tileSet, tool, onTool, randomTiles, 
                 </>
             )}
             {source === "shapes" && <ToolButtons tools={SHAPES} tool={tool} onTool={onTool} />}
-            {tool && <p className="text-xs text-accent-700 dark:text-accent-200">{hintOf(tool)}</p>}
+            {tool && (
+                <p className="sticky bottom-0 bg-white py-1 text-xs text-accent-700 dark:bg-zinc-900 dark:text-accent-200">
+                    {hintOf(tool)}
+                </p>
+            )}
         </section>
     );
 }

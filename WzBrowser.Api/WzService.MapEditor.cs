@@ -775,6 +775,40 @@ public sealed partial class WzService
         return names.Search(kind, text.Trim(), MaxNameHits).Select(hit => new NamedIdDto(hit.Key, hit.Value)).ToList();
     }
 
+    /// <summary>
+    /// Every mob, NPC or reactor in the files next to the map's, by id, with String's names (reactors have none). No
+    /// file is opened for it: null when none of them is open yet.
+    /// </summary>
+    public List<NamedIdDto>? MapCreatures(string id, string kind)
+    {
+        var top = kind switch
+        {
+            "mob" => "Mob",
+            "npc" => "Npc",
+            "reactor" => "Reactor",
+            _ => throw new ArgumentException("There are lists of \"mob\", \"npc\" and \"reactor\"."),
+        };
+        var entry = GetMapFile(id);
+        var isOpen = false;
+        var ids = new SortedSet<int>();
+        InSibling(entry.Path, top, "", CollectIds, openOnly: true);
+        if (!isOpen) return null;
+
+        NameIndex index;
+        lock (entry.Lock) index = entry.Names ??= new NameIndex(entry.Path, InRoot);
+        var names = index.Resolve(kind, ids);
+        return ids.Select(creature => new NamedIdDto(creature, names.GetValueOrDefault(creature, ""))).ToList();
+
+        string? CollectIds(Entry sibling, WzDirectory directory)
+        {
+            isOpen = true;
+            foreach (var image in directory.WzImages)
+                if (image.Name.EndsWith(".img") && int.TryParse(image.Name[..^4], out var creature))
+                    ids.Add(creature);
+            return null; // keep going through the other parts
+        }
+    }
+
     /// <summary>The music info/bgm names, e.g. "Bgm00/FloralLife". Null when Sound hasn't it.</summary>
     public SoundData? MapMusic(string id, string name)
     {

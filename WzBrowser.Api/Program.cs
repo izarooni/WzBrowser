@@ -257,6 +257,8 @@ api.MapGet("/files/{id}/maps/sprite", (string id, string key, HttpContext contex
 api.MapGet("/files/{id}/maps/sets", (string id, string kind, WzService wz) => wz.MapSets(id, kind));
 api.MapGet("/files/{id}/maps/pieces", (string id, string kind, string set, WzService wz) =>
     wz.MapPieces(id, kind, set));
+// Every mob, NPC or reactor that can be placed; null when the file holding them isn't open.
+api.MapGet("/files/{id}/maps/creatures", (string id, string kind, WzService wz) => wz.MapCreatures(id, kind));
 api.MapGet("/files/{id}/maps/sprites", (string id, string[] key, WzService wz) => wz.MapSprites(id, key));
 api.MapGet("/files/{id}/maps/music", (string id, string name, WzService wz) =>
     wz.MapMusic(id, name) is { } music
