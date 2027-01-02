@@ -100,6 +100,9 @@ export function InspectPanel({ items, readOnly, disabled, actions }: {
     const leads = items.length === 1 && first.kind === "portal" && target !== 999999999;
 
     const isMixed = (name: string) => items.some((item) => item.values[name] !== first.values[name]);
+    const portalType = sameKind && first.kind === "portal" && !isMixed("pt")
+        ? PORTAL_TYPES[Number(first.values.pt)]
+        : undefined;
 
     function addValue(name: string) {
         if (name) void actions.onSet(name, name === "name" || name === "script" ? "new" : "0");
@@ -134,9 +137,10 @@ export function InspectPanel({ items, readOnly, disabled, actions }: {
                     onChange={(event) => void actions.onSet("pt", event.target.value)}
                     className="input py-1.5 text-xs"
                 >
-                    {PORTAL_TYPES.map((label, type) => <option key={label} value={type}>{type}: {label}</option>)}
+                    {PORTAL_TYPES.map(({ label }, type) => <option key={label} value={type}>{type}: {label}</option>)}
                 </select>
             )}
+            {portalType && <p className="text-xs text-zinc-500">{portalType.description}</p>}
             {missing.length > 0 && (
                 <select
                     aria-label="Add a value"

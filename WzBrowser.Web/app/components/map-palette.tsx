@@ -29,11 +29,53 @@ const SOURCES: { source: Source; label: string }[] = [
     { source: "shapes", label: "Shapes" },
 ];
 
-/** A portal's types, by number (pt). */
-export const PORTAL_TYPES = [
-    "Start point", "Invisible", "Visible", "Collision", "Changeable", "Changeable, invisible", "Town portal", "Script",
-    "Script, invisible", "Collision with script", "Hidden", "Script, hidden", "Collision, vertical jump",
-    "Collision, custom impact", "Collision, custom impact (unknown)",
+/** A portal's types, by number (pt), and what the v83 client does with each. */
+export const PORTAL_TYPES: { label: string; description: string }[] = [
+    { label: "Start point", description: "Where players appear in the map. Can't be entered." },
+    { label: "Invisible", description: "Never drawn. Press Up on it to go to its target (tm, tn)." },
+    { label: "Visible", description: "The usual glowing portal. Press Up in it to go to its target (tm, tn)." },
+    { label: "Collision", description: "Never drawn. Touching it takes you to its target (tm, tn), without pressing Up." },
+    {
+        label: "Changeable",
+        description: "Looks like Visible, but always asks the server, even when it leads within the same map. "
+            + "For events and party quests, where the server decides who may pass.",
+    },
+    { label: "Changeable, invisible", description: "Changeable, but never drawn." },
+    { label: "Town portal", description: "Where a Mystic Door comes out in town. Can't be entered by itself." },
+    {
+        label: "Script",
+        description: "Looks like Visible. Press Up in it to run its script on the server. Needs tm 999999999.",
+    },
+    {
+        label: "Script, invisible",
+        description: "Never drawn. Press Up on it to run its script on the server. Needs tm 999999999.",
+    },
+    {
+        label: "Collision with script",
+        description: "Never drawn. Touching it runs its script on the server, without pressing Up.",
+    },
+    {
+        label: "Hidden",
+        description: "Not drawn until a player is close, then it fades in. Press Up in it to go to its target (tm, tn).",
+    },
+    {
+        label: "Script, hidden",
+        description: "Not drawn until a player is close, then it fades in. Press Up in it to run its script on the "
+            + "server. Needs tm 999999999.",
+    },
+    {
+        label: "Collision, vertical jump",
+        description: "Never drawn. Touching it throws you up and the way you face. Leads nowhere.",
+    },
+    {
+        label: "Collision, custom impact",
+        description: "Never drawn. Touching it throws you by its verticalImpact and horizontalImpact. Leads nowhere, "
+            + "and only works in some kinds of maps (fieldType).",
+    },
+    {
+        label: "Collision, custom impact (unknown)",
+        description: "For newer clients. The v83 client has no collision for it and treats it like Invisible.",
+    },
 ];
 
 const SHAPES: { label: string; tool: Tool }[] = [
@@ -305,14 +347,17 @@ function ReactorPicker({ tool, onTool }: { tool: Tool | null; onTool: PickTool }
     );
 }
 
+interface ToolOption { label: string; description?: string; tool: Tool }
+
 /** Buttons that each pick a tool. */
 function ToolButtons({ tools, tool, onTool }: {
-    tools: { label: string; tool: Tool }[];
+    tools: ToolOption[];
     tool: Tool | null;
     onTool: PickTool;
 }) {
-    function toolButton(option: { label: string; tool: Tool }) {
+    function toolButton(option: ToolOption) {
         const active = sameTool(tool, option.tool);
+        const descriptionColour = active ? "text-white/80" : "text-zinc-500";
         return (
             <button
                 key={option.label}
@@ -324,13 +369,18 @@ function ToolButtons({ tools, tool, onTool }: {
                     : "hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
             >
                 {option.label}
+                {option.description && (
+                    <span className={`block text-[11px] leading-snug ${descriptionColour}`}>{option.description}</span>
+                )}
             </button>
         );
     }
     return <div className="grid grid-cols-1 gap-0.5">{tools.map(toolButton)}</div>;
 }
 
-const PORTAL_TOOLS = PORTAL_TYPES.map((label, type) => ({ label, tool: { kind: "portal", type } as Tool }));
+const PORTAL_TOOLS = PORTAL_TYPES.map(function toTool({ label, description }, type): ToolOption {
+    return { label, description, tool: { kind: "portal", type } };
+});
 
 /** Picks what clicks on the map place or draw. */
 export function MapPalette({ fileId, layer, tileSet, tool, onTool, randomTiles, onRandomTiles }: {
@@ -396,7 +446,12 @@ export function MapPalette({ fileId, layer, tileSet, tool, onTool, randomTiles, 
                 <LifePicker key={source} fileId={fileId} kind={source} tool={tool} onTool={onTool} />
             )}
             {source === "reactor" && <ReactorPicker tool={tool} onTool={onTool} />}
-            {source === "portal" && <ToolButtons tools={PORTAL_TOOLS} tool={tool} onTool={onTool} />}
+            {source === "portal" && (
+                <>
+                    <p className="text-xs text-zinc-500">Only the types with script ask the server to run one.</p>
+                    <ToolButtons tools={PORTAL_TOOLS} tool={tool} onTool={onTool} />
+                </>
+            )}
             {source === "shapes" && <ToolButtons tools={SHAPES} tool={tool} onTool={onTool} />}
             {tool && <p className="text-xs text-accent-700 dark:text-accent-200">{hintOf(tool)}</p>}
         </section>
