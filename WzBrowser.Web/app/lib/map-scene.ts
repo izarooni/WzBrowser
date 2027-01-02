@@ -41,6 +41,12 @@ export type PictureOf = (key: string) => Picture | null | undefined;
 /** Screen pixels around a line, end or marker that still count as on it. */
 const REACH = 7;
 const MARKER = 10;
+/** The width and height of the default picture of a reactor. */
+const REACTOR_MARKER = 48;
+/** Something that shows nothing at first has a picture smaller than this, usually a single clear pixel. */
+const MIN_PICTURE = 16;
+/** A lightning bolt in a 24 by 24 square. */
+const BOLT = "m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z";
 /** How far off screen a thing whose picture isn't loaded yet may be and still be loaded, in map pixels. */
 const UNKNOWN_SIZE = 600;
 /** Grid lines nearer together on screen than this aren't drawn. */
@@ -152,14 +158,26 @@ function isFlipped(item: MapItem) {
     return item.values.f === "1";
 }
 
+/** Whether a picture is too small to see or click. */
+export function isBlank(image: HTMLImageElement) {
+    return Math.max(image.naturalWidth, image.naturalHeight) < MIN_PICTURE;
+}
+
+/** An item's picture; null when it has none worth showing, so it gets a marker. */
 function pictureFor(item: MapItem, { pictureOf }: Pictures) {
-    return item.sprite ? pictureOf(item.sprite) ?? null : null;
+    const picture = item.sprite ? pictureOf(item.sprite) : null;
+    if (!picture || (item.kind === "reactor" && isBlank(picture.image))) return null;
+    return picture;
 }
 
 /** Where an item's picture goes in the map; a marker's square when it has none. */
 function boxOf(item: MapItem, scene: Pictures): Box {
     const { x, y } = positionOf(item);
     const picture = pictureFor(item, scene);
+    if (!picture && item.kind === "reactor") {
+        // It stands on its point, so that the foothold there doesn't take its clicks.
+        return { x: x - REACTOR_MARKER / 2, y: y - REACTOR_MARKER, width: REACTOR_MARKER, height: REACTOR_MARKER };
+    }
     if (!picture) return { x: x - MARKER, y: y - MARKER, width: MARKER * 2, height: MARKER * 2 };
     const { image, sprite } = picture;
     const width = image.naturalWidth;
@@ -354,13 +372,39 @@ function drawLabel(context: CanvasRenderingContext2D, text: string, x: number, y
     context.fillText(text, x, y);
 }
 
+/** The default picture of a reactor that has none to show: a bolt on a square. */
+function drawReactorMarker(context: CanvasRenderingContext2D, box: Box) {
+    context.save();
+    context.translate(box.x, box.y);
+    context.scale(box.width / 24, box.height / 24);
+    context.beginPath();
+    context.roundRect(0.75, 0.75, 22.5, 22.5, 4);
+    context.fillStyle = `${COLOURS.reactor}cc`;
+    context.fill();
+    context.lineWidth = 1.5;
+    context.strokeStyle = "#ffffff";
+    context.stroke();
+    context.translate(12, 12);
+    context.scale(0.75, 0.75);
+    context.translate(-12, -12);
+    context.fillStyle = "#ffffff";
+    context.fill(new Path2D(BOLT));
+    context.restore();
+}
+
+function drawMarker(context: CanvasRenderingContext2D, item: MapItem, box: Box) {
+    if (item.kind === "reactor") {
+        drawReactorMarker(context, box);
+        return;
+    }
+    context.fillStyle = `${COLOURS[item.kind]}99`;
+    context.fillRect(box.x, box.y, box.width, box.height);
+}
+
 function drawPlaced(context: CanvasRenderingContext2D, item: MapItem, box: Box, scene: Scene, pixel: number) {
     const picture = pictureFor(item, scene);
     if (picture) drawPicture(context, picture.image, box, isFlipped(item));
-    else if (scene.markers) {
-        context.fillStyle = `${COLOURS[item.kind]}99`;
-        context.fillRect(box.x, box.y, box.width, box.height);
-    }
+    else if (scene.markers) drawMarker(context, item, box);
     const text = item.kind === "portal" ? item.values.pn : item.values.id;
     const isNamed = item.kind === "portal" || !picture;
     if (isNamed && text && scene.markers) drawLabel(context, text, box.x + box.width / 2, box.y - 3 * pixel, pixel);
